@@ -2,6 +2,12 @@
 
 The second runnable vertical slice of BLIP.
 
+## Governing Principles
+
+BLIP is governed by the principles defined in [CONSTITUTION.md](./CONSTITUTION.md).
+
+All architectural, engineering and product decisions should align with the Constitution.
+
 ## New in v0.2
 
 - Market Intelligence module
