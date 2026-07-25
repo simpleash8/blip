@@ -1,0 +1,24 @@
+{
+  "name": "BLIP",
+  "version": "0.2.0",
+  "status": "runnable",
+  "vertical_slice": "Market Intelligence",
+  "new_capabilities": [
+    "42-question research library",
+    "Inline autosave",
+    "Evidence and source capture",
+    "Weighted completion",
+    "Evidence coverage",
+    "Market confidence",
+    "Market progression gate"
+  ],
+  "next": "Area Intelligence",
+  "repository_status": "GitHub ready",
+  "repository_assets": [
+    "CI workflow",
+    "bootstrap script",
+    "clean rebuild script",
+    "environment template",
+    "contribution rules"
+  ]
+}
