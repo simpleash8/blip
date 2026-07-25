@@ -31,8 +31,11 @@ class Decision(Base):
     market_answers: Mapped[list["MarketAnswer"]] = relationship(
         back_populates="decision", cascade="all, delete-orphan"
     )
-    claims: Mapped[list["Claim"]] = relationship(
+    assertions: Mapped[list["Assertion"]] = relationship(
         back_populates="decision", cascade="all, delete-orphan"
+    )
+    thesis: Mapped[Optional["Thesis"]] = relationship(
+        back_populates="decision", cascade="all, delete-orphan", uselist=False
     )
 
 class Action(Base):
@@ -88,7 +91,25 @@ class MarketAnswer(Base):
     decision: Mapped[Decision] = relationship(back_populates="market_answers")
     question: Mapped[MarketQuestion] = relationship(back_populates="answers")
 
-class Claim(Base):
+class Thesis(Base):
+    __tablename__ = "theses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    decision_id: Mapped[int] = mapped_column(
+        ForeignKey("decisions.id"), unique=True, index=True
+    )
+    statement: Mapped[str] = mapped_column(Text)
+    objective: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    decision: Mapped[Decision] = relationship(back_populates="thesis")
+
+class Assertion(Base):
+    # Compatibility: the durable table remains "claims" so existing evidence
+    # foreign keys and development data are preserved without a risky rename.
     __tablename__ = "claims"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -97,15 +118,19 @@ class Claim(Base):
     category: Mapped[str] = mapped_column(String(30), default="GENERAL")
     confidence: Mapped[int] = mapped_column(Integer, default=50)
     importance: Mapped[str] = mapped_column(String(20), default="MEDIUM")
-    status: Mapped[str] = mapped_column(String(30), default="NEEDS_EVIDENCE")
+    status: Mapped[str] = mapped_column(String(30), default="RESEARCHING")
+    origin: Mapped[str] = mapped_column(String(30), default="USER")
+    burden_of_proof: Mapped[str] = mapped_column(String(20), default="MEDIUM")
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    rejected_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
 
-    decision: Mapped[Decision] = relationship(back_populates="claims")
+    decision: Mapped[Decision] = relationship(back_populates="assertions")
     evidence: Mapped[list["Evidence"]] = relationship(
-        back_populates="claim", cascade="all, delete-orphan"
+        back_populates="assertion", cascade="all, delete-orphan"
     )
 
 class Evidence(Base):
@@ -126,4 +151,7 @@ class Evidence(Base):
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
 
-    claim: Mapped[Claim] = relationship(back_populates="evidence")
+    assertion: Mapped[Assertion] = relationship(back_populates="evidence")
+
+# Temporary backend import alias for legacy code using the former product term.
+Claim = Assertion

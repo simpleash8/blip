@@ -1,13 +1,19 @@
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Optional
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session, selectinload
 
 from .database import Base, SessionLocal, engine, get_db
-from .models import Action, Claim, Decision, Evidence, MarketAnswer, MarketQuestion
+from .models import Action, Assertion, Decision, Evidence, MarketAnswer, MarketQuestion, Thesis
 from .schemas import (
+    AssertionCreate,
+    AssertionOut,
+    AssertionSummary,
+    AssertionUpdate,
     ClaimCreate,
     ClaimOut,
     ClaimUpdate,
@@ -21,6 +27,8 @@ from .schemas import (
     MarketAnswerUpdate,
     MarketIntelligenceOut,
     MarketQuestionOut,
+    ThesisOut,
+    ThesisWrite,
 )
 from .seed import ensure_answers, seed_database
 
@@ -37,9 +45,33 @@ STAGES = [
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    migrate_assertion_schema()
     with SessionLocal() as db:
         seed_database(db)
     yield
+
+def migrate_assertion_schema() -> None:
+    """Small compatibility migration for databases created by Sprint 2."""
+    inspector = inspect(engine)
+    if "claims" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("claims")}
+    additions = {
+        "origin": "VARCHAR(30) NOT NULL DEFAULT 'USER'",
+        "burden_of_proof": "VARCHAR(20) NOT NULL DEFAULT 'MEDIUM'",
+        "reason": "TEXT",
+        "rejected_at": "DATETIME",
+    }
+    with engine.begin() as connection:
+        for name, definition in additions.items():
+            if name not in columns:
+                connection.exec_driver_sql(
+                    f"ALTER TABLE claims ADD COLUMN {name} {definition}"
+                )
+        connection.exec_driver_sql(
+            "UPDATE claims SET status = 'RESEARCHING' "
+            "WHERE status IN ('OPEN', 'NEEDS_EVIDENCE')"
+        )
 
 app = FastAPI(
     title="BLIP API",
@@ -96,7 +128,11 @@ def decision_workspace(decision_id: int, db: Session = Depends(get_db)):
     stmt = (
         select(Decision)
         .where(Decision.id == decision_id)
-        .options(selectinload(Decision.actions), selectinload(Decision.blockers))
+        .options(
+            selectinload(Decision.actions),
+            selectinload(Decision.blockers),
+            selectinload(Decision.thesis),
+        )
     )
     decision = db.scalar(stmt)
     if not decision:
@@ -123,6 +159,7 @@ def decision_workspace(decision_id: int, db: Session = Depends(get_db)):
 
     return DecisionWorkspace(
         decision=decision,
+        thesis=decision.thesis,
         workflow=workflow,
         next_best_action=actions[0] if actions else None,
         blockers=blockers,
@@ -131,62 +168,150 @@ def decision_workspace(decision_id: int, db: Session = Depends(get_db)):
         readiness_explanation=f"{decision.readiness:.0f}% of the evidence required for a responsible decision is complete.",
     )
 
-def get_claim_or_404(claim_id: int, db: Session) -> Claim:
-    claim = db.scalar(
-        select(Claim)
-        .where(Claim.id == claim_id)
-        .options(selectinload(Claim.evidence))
-    )
-    if not claim:
-        raise HTTPException(status_code=404, detail="Claim not found.")
-    return claim
-
-@app.get("/decisions/{decision_id}/claims", response_model=list[ClaimOut])
-def list_claims(decision_id: int, db: Session = Depends(get_db)):
-    if not db.get(Decision, decision_id):
+def require_decision(decision_id: int, db: Session) -> Decision:
+    decision = db.get(Decision, decision_id)
+    if not decision:
         raise HTTPException(status_code=404, detail="Decision not found.")
+    return decision
+
+def get_assertion_or_404(assertion_id: int, db: Session) -> Assertion:
+    assertion = db.scalar(
+        select(Assertion)
+        .where(Assertion.id == assertion_id)
+        .options(selectinload(Assertion.evidence))
+    )
+    if not assertion:
+        raise HTTPException(status_code=404, detail="Assertion not found.")
+    return assertion
+
+@app.get("/decisions/{decision_id}/thesis", response_model=Optional[ThesisOut])
+def get_thesis(decision_id: int, db: Session = Depends(get_db)):
+    require_decision(decision_id, db)
+    return db.scalar(select(Thesis).where(Thesis.decision_id == decision_id))
+
+@app.put("/decisions/{decision_id}/thesis", response_model=ThesisOut)
+def put_thesis(
+    decision_id: int, payload: ThesisWrite, db: Session = Depends(get_db)
+):
+    require_decision(decision_id, db)
+    thesis = db.scalar(select(Thesis).where(Thesis.decision_id == decision_id))
+    if thesis:
+        thesis.statement = payload.statement
+        thesis.objective = payload.objective
+    else:
+        thesis = Thesis(decision_id=decision_id, **payload.model_dump())
+        db.add(thesis)
+    db.commit()
+    db.refresh(thesis)
+    return thesis
+
+@app.get(
+    "/decisions/{decision_id}/assertions",
+    response_model=list[AssertionOut],
+)
+def list_assertions(decision_id: int, db: Session = Depends(get_db)):
+    require_decision(decision_id, db)
     return list(db.scalars(
-        select(Claim)
-        .where(Claim.decision_id == decision_id)
-        .options(selectinload(Claim.evidence))
-        .order_by(Claim.updated_at.desc())
+        select(Assertion)
+        .where(
+            Assertion.decision_id == decision_id,
+            Assertion.status.notin_(["PROPOSED", "REJECTED"]),
+        )
+        .options(selectinload(Assertion.evidence))
+        .order_by(Assertion.updated_at.desc())
     ).all())
 
-@app.post("/decisions/{decision_id}/claims", response_model=ClaimOut, status_code=201)
-def create_claim(decision_id: int, payload: ClaimCreate, db: Session = Depends(get_db)):
-    if not db.get(Decision, decision_id):
-        raise HTTPException(status_code=404, detail="Decision not found.")
-    claim = Claim(decision_id=decision_id, **payload.model_dump())
-    db.add(claim)
+@app.post(
+    "/decisions/{decision_id}/assertions",
+    response_model=AssertionOut,
+    status_code=201,
+)
+def create_assertion(
+    decision_id: int, payload: AssertionCreate, db: Session = Depends(get_db)
+):
+    require_decision(decision_id, db)
+    assertion = Assertion(decision_id=decision_id, **payload.model_dump())
+    db.add(assertion)
     db.commit()
-    return get_claim_or_404(claim.id, db)
+    return get_assertion_or_404(assertion.id, db)
 
-@app.get("/claims/{claim_id}", response_model=ClaimOut)
-def get_claim(claim_id: int, db: Session = Depends(get_db)):
-    return get_claim_or_404(claim_id, db)
+@app.get("/assertions/{assertion_id}", response_model=AssertionOut)
+def get_assertion(assertion_id: int, db: Session = Depends(get_db)):
+    return get_assertion_or_404(assertion_id, db)
 
-@app.patch("/claims/{claim_id}", response_model=ClaimOut)
-def update_claim(claim_id: int, payload: ClaimUpdate, db: Session = Depends(get_db)):
-    claim = get_claim_or_404(claim_id, db)
+@app.patch("/assertions/{assertion_id}", response_model=AssertionOut)
+def update_assertion(
+    assertion_id: int, payload: AssertionUpdate, db: Session = Depends(get_db)
+):
+    assertion = get_assertion_or_404(assertion_id, db)
     for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(claim, field, value)
+        setattr(assertion, field, value)
+    if assertion.status != "REJECTED":
+        assertion.rejected_at = None
     db.commit()
-    return get_claim_or_404(claim_id, db)
+    return get_assertion_or_404(assertion_id, db)
 
-@app.delete("/claims/{claim_id}", status_code=204)
-def delete_claim(claim_id: int, db: Session = Depends(get_db)):
-    claim = get_claim_or_404(claim_id, db)
-    db.delete(claim)
+@app.delete("/assertions/{assertion_id}", status_code=204)
+def delete_assertion(assertion_id: int, db: Session = Depends(get_db)):
+    assertion = get_assertion_or_404(assertion_id, db)
+    db.delete(assertion)
     db.commit()
 
-@app.post("/claims/{claim_id}/evidence", response_model=EvidenceOut, status_code=201)
-def add_evidence(claim_id: int, payload: EvidenceCreate, db: Session = Depends(get_db)):
-    get_claim_or_404(claim_id, db)
-    evidence = Evidence(claim_id=claim_id, **payload.model_dump())
+@app.post(
+    "/assertions/{assertion_id}/evidence",
+    response_model=EvidenceOut,
+    status_code=201,
+)
+def add_assertion_evidence(
+    assertion_id: int, payload: EvidenceCreate, db: Session = Depends(get_db)
+):
+    get_assertion_or_404(assertion_id, db)
+    evidence = Evidence(claim_id=assertion_id, **payload.model_dump())
     db.add(evidence)
     db.commit()
     db.refresh(evidence)
     return evidence
+
+@app.get(
+    "/decisions/{decision_id}/assertion-inbox",
+    response_model=list[AssertionOut],
+)
+def assertion_inbox(decision_id: int, db: Session = Depends(get_db)):
+    require_decision(decision_id, db)
+    return list(db.scalars(
+        select(Assertion)
+        .where(
+            Assertion.decision_id == decision_id,
+            Assertion.origin == "BLIP",
+            Assertion.status == "PROPOSED",
+        )
+        .options(selectinload(Assertion.evidence))
+        .order_by(Assertion.created_at)
+    ).all())
+
+@app.post("/assertions/{assertion_id}/accept", response_model=AssertionOut)
+def accept_assertion(assertion_id: int, db: Session = Depends(get_db)):
+    assertion = get_assertion_or_404(assertion_id, db)
+    if assertion.origin != "BLIP" or assertion.status != "PROPOSED":
+        raise HTTPException(
+            status_code=409, detail="Only proposed BLIP assertions can be accepted."
+        )
+    assertion.status = "ACCEPTED"
+    assertion.rejected_at = None
+    db.commit()
+    return get_assertion_or_404(assertion_id, db)
+
+@app.post("/assertions/{assertion_id}/reject", response_model=AssertionOut)
+def reject_assertion(assertion_id: int, db: Session = Depends(get_db)):
+    assertion = get_assertion_or_404(assertion_id, db)
+    if assertion.origin != "BLIP" or assertion.status != "PROPOSED":
+        raise HTTPException(
+            status_code=409, detail="Only proposed BLIP assertions can be rejected."
+        )
+    assertion.status = "REJECTED"
+    assertion.rejected_at = datetime.utcnow()
+    db.commit()
+    return get_assertion_or_404(assertion_id, db)
 
 @app.patch("/evidence/{evidence_id}", response_model=EvidenceOut)
 def update_evidence(
@@ -209,35 +334,130 @@ def delete_evidence(evidence_id: int, db: Session = Depends(get_db)):
     db.delete(evidence)
     db.commit()
 
-@app.get("/decisions/{decision_id}/evidence-summary", response_model=EvidenceSummary)
-def evidence_summary(decision_id: int, db: Session = Depends(get_db)):
-    if not db.get(Decision, decision_id):
-        raise HTTPException(status_code=404, detail="Decision not found.")
-    claims = list(db.scalars(
-        select(Claim)
-        .where(Claim.decision_id == decision_id)
-        .options(selectinload(Claim.evidence))
+def build_assertion_summary(
+    decision_id: int, db: Session
+) -> tuple[AssertionSummary, list[Assertion]]:
+    require_decision(decision_id, db)
+    assertions = list(db.scalars(
+        select(Assertion)
+        .where(Assertion.decision_id == decision_id)
+        .options(selectinload(Assertion.evidence))
     ).all())
+    active = [
+        assertion for assertion in assertions
+        if assertion.status not in {"PROPOSED", "REJECTED"}
+    ]
     importance_weights = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
-    total_weight = sum(importance_weights[claim.importance] for claim in claims)
+    total_weight = sum(
+        importance_weights[assertion.importance] for assertion in active
+    )
     weighted_confidence = (
         round(sum(
-            claim.confidence * importance_weights[claim.importance]
-            for claim in claims
+            assertion.confidence * importance_weights[assertion.importance]
+            for assertion in active
         ) / total_weight, 1)
         if total_weight
         else None
     )
-    return EvidenceSummary(
-        total_claims=len(claims),
-        claims_with_evidence=sum(bool(claim.evidence) for claim in claims),
-        claims_needing_evidence=sum(
-            claim.status == "NEEDS_EVIDENCE" for claim in claims
+    complete = [
+        assertion for assertion in active
+        if assertion.status in {"SUPPORTED", "DISPUTED", "RESOLVED"}
+    ]
+    summary = AssertionSummary(
+        total_active_assertions=len(active),
+        completed_assertions=len(complete),
+        researching_assertions=sum(
+            assertion.status in {"ACCEPTED", "RESEARCHING"}
+            for assertion in active
         ),
-        supported_claims=sum(claim.status == "SUPPORTED" for claim in claims),
-        disputed_claims=sum(claim.status == "DISPUTED" for claim in claims),
+        proposed_blip_suggestions=sum(
+            assertion.origin == "BLIP" and assertion.status == "PROPOSED"
+            for assertion in assertions
+        ),
+        rejected_assertions=sum(
+            assertion.status == "REJECTED" for assertion in assertions
+        ),
+        critical_assertions=sum(
+            assertion.importance == "CRITICAL" for assertion in active
+        ),
+        assertions_with_evidence=sum(bool(assertion.evidence) for assertion in active),
+        assertions_needing_evidence=sum(
+            not assertion.evidence or assertion.status == "RESEARCHING"
+            for assertion in active
+        ),
+        disputed_assertions=sum(
+            assertion.status == "DISPUTED" for assertion in active
+        ),
         weighted_evidence_confidence=weighted_confidence,
+        research_completeness=(
+            round(len(complete) / len(active) * 100, 1) if active else None
+        ),
     )
+    return summary, assertions
+
+@app.get(
+    "/decisions/{decision_id}/assertion-summary",
+    response_model=AssertionSummary,
+)
+def assertion_summary(decision_id: int, db: Session = Depends(get_db)):
+    return build_assertion_summary(decision_id, db)[0]
+
+# Sprint 2 compatibility routes. They share the same durable records and
+# delegate to the canonical assertion logic.
+LEGACY_STATUS_MAP = {
+    "OPEN": "RESEARCHING",
+    "NEEDS_EVIDENCE": "RESEARCHING",
+    "SUPPORTED": "SUPPORTED",
+    "DISPUTED": "DISPUTED",
+}
+
+@app.get("/decisions/{decision_id}/claims", response_model=list[ClaimOut])
+def list_claims(decision_id: int, db: Session = Depends(get_db)):
+    return list_assertions(decision_id, db)
+
+@app.post("/decisions/{decision_id}/claims", response_model=ClaimOut, status_code=201)
+def create_claim(decision_id: int, payload: ClaimCreate, db: Session = Depends(get_db)):
+    canonical = AssertionCreate(
+        **payload.model_dump(exclude={"status"}),
+        status=LEGACY_STATUS_MAP[payload.status.value],
+    )
+    return create_assertion(decision_id, canonical, db)
+
+@app.get("/claims/{claim_id}", response_model=ClaimOut)
+def get_claim(claim_id: int, db: Session = Depends(get_db)):
+    return get_assertion_or_404(claim_id, db)
+
+@app.patch("/claims/{claim_id}", response_model=ClaimOut)
+def update_claim(claim_id: int, payload: ClaimUpdate, db: Session = Depends(get_db)):
+    values = payload.model_dump(exclude_unset=True)
+    if "status" in values:
+        values["status"] = LEGACY_STATUS_MAP[values["status"].value]
+    return update_assertion(claim_id, AssertionUpdate(**values), db)
+
+@app.delete("/claims/{claim_id}", status_code=204)
+def delete_claim(claim_id: int, db: Session = Depends(get_db)):
+    return delete_assertion(claim_id, db)
+
+@app.post("/claims/{claim_id}/evidence", response_model=EvidenceOut, status_code=201)
+def add_evidence(claim_id: int, payload: EvidenceCreate, db: Session = Depends(get_db)):
+    return add_assertion_evidence(claim_id, payload, db)
+
+@app.get("/decisions/{decision_id}/evidence-summary")
+def evidence_summary(decision_id: int, db: Session = Depends(get_db)):
+    summary, assertions = build_assertion_summary(decision_id, db)
+    active = [
+        item for item in assertions if item.status not in {"PROPOSED", "REJECTED"}
+    ]
+    return {
+        "total_claims": len(active),
+        "claims_with_evidence": sum(bool(item.evidence) for item in active),
+        "claims_needing_evidence": sum(
+            not item.evidence or item.status == "RESEARCHING" for item in active
+        ),
+        "supported_claims": sum(item.status == "SUPPORTED" for item in active),
+        "disputed_claims": sum(item.status == "DISPUTED" for item in active),
+        "weighted_evidence_confidence": summary.weighted_evidence_confidence,
+    }
 
 def build_market_payload(decision: Decision, answers: list[MarketAnswer]) -> MarketIntelligenceOut:
     total_weight = sum(a.question.weight for a in answers) or 1

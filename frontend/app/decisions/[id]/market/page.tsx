@@ -33,6 +33,7 @@ export default async function MarketPage({
         <span className="module-tab disabled">Areas</span>
         <span className="module-tab disabled">Sites</span>
         <span className="module-tab disabled">Financial</span>
+        <Link className="module-tab" href={`/decisions/${id}/assertions`}>Assertions</Link>
         <span className="module-tab disabled">Decision</span>
       </div>
 

@@ -1,6 +1,14 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from .models import Action, Blocker, Claim, Decision, MarketAnswer, MarketQuestion
+from .models import (
+    Action,
+    Assertion,
+    Blocker,
+    Decision,
+    MarketAnswer,
+    MarketQuestion,
+    Thesis,
+)
 
 QUESTION_LIBRARY = [
     ("DEM-001", "Demographics", "What is the population of the target city and wider metropolitan area?", "Record both city proper and metro population where boundaries differ.", "NUMBER", 1.0),
@@ -141,18 +149,77 @@ def seed_database(db: Session) -> None:
     for decision in db.scalars(select(Decision)).all():
         ensure_answers(db, decision)
 
-    # Development seed only: a claim to demonstrate the evidence workflow.
+    # Development seed only: an assertion to demonstrate the evidence workflow.
     # It intentionally has no evidence, source, URL, or fabricated statistics.
     manila = db.scalar(select(Decision).where(Decision.code == "BNC-MNL-001"))
     if manila and not db.scalar(
-        select(Claim).where(Claim.decision_id == manila.id)
+        select(Assertion).where(Assertion.decision_id == manila.id)
     ):
-        db.add(Claim(
+        db.add(Assertion(
             decision_id=manila.id,
             statement="Metro Manila has sufficient affluent demand to support a premium destination steakhouse.",
             category="MARKET",
             confidence=50,
             importance="HIGH",
-            status="NEEDS_EVIDENCE",
+            status="RESEARCHING",
+            origin="USER",
+            burden_of_proof="HIGH",
         ))
+        db.commit()
+
+    if manila and not db.scalar(
+        select(Thesis).where(Thesis.decision_id == manila.id)
+    ):
+        db.add(Thesis(
+            decision_id=manila.id,
+            statement=(
+                "Boy'N'Cow can become a leading premium destination steakhouse "
+                "in Metro Manila by attracting affluent residents, international "
+                "visitors and corporate dining while achieving acceptable "
+                "commercial returns."
+            ),
+            objective=(
+                "Development product seed: define the proposition that research "
+                "and evidence must test."
+            ),
+        ))
+        db.commit()
+
+    suggestions = [
+        (
+            "Luxury hotel concierge referrals materially influence first-time customer acquisition.",
+            "Suggested because the concept is positioned as destination dining and the target market includes international visitors.",
+            "MARKET",
+            "HIGH",
+        ),
+        (
+            "Corporate dining demand is necessary to sustain premium weekday revenue.",
+            "Suggested because the concept targets affluent professionals and business dining occasions.",
+            "MARKET",
+            "HIGH",
+        ),
+        (
+            "Traffic and seasonal weather may materially reduce destination accessibility.",
+            "Suggested because journey reliability may affect whether customers choose a destination restaurant.",
+            "RISK",
+            "CRITICAL",
+        ),
+    ]
+    if manila:
+        existing_statements = set(db.scalars(
+            select(Assertion.statement).where(Assertion.decision_id == manila.id)
+        ).all())
+        for statement, reason, category, burden in suggestions:
+            if statement not in existing_statements:
+                db.add(Assertion(
+                    decision_id=manila.id,
+                    statement=statement,
+                    reason=reason,
+                    category=category,
+                    confidence=50,
+                    importance="HIGH" if burden != "CRITICAL" else "CRITICAL",
+                    burden_of_proof=burden,
+                    origin="BLIP",
+                    status="PROPOSED",
+                ))
         db.commit()

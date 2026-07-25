@@ -45,8 +45,31 @@ class BlockerOut(BaseModel):
     severity: str
     resolved: bool
 
+class ThesisWrite(BaseModel):
+    statement: str = Field(min_length=1)
+    objective: Optional[str] = None
+
+    @field_validator("statement")
+    @classmethod
+    def statement_non_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("thesis statement must not be blank")
+        return value
+
+class ThesisOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    decision_id: int
+    statement: str
+    objective: Optional[str]
+    created_at: datetime
+    updated_at: datetime
+
 class DecisionWorkspace(BaseModel):
     decision: DecisionSummary
+    thesis: Optional[ThesisOut] = None
     workflow: list[dict]
     next_best_action: Optional[ActionOut]
     blockers: list[BlockerOut]
@@ -54,7 +77,7 @@ class DecisionWorkspace(BaseModel):
     confidence_explanation: str
     readiness_explanation: str
 
-class ClaimCategory(str, Enum):
+class AssertionCategory(str, Enum):
     MARKET = "MARKET"
     AREA = "AREA"
     SITE = "SITE"
@@ -68,11 +91,26 @@ class Importance(str, Enum):
     HIGH = "HIGH"
     CRITICAL = "CRITICAL"
 
-class ClaimStatus(str, Enum):
-    OPEN = "OPEN"
+class AssertionStatus(str, Enum):
+    PROPOSED = "PROPOSED"
+    ACCEPTED = "ACCEPTED"
+    RESEARCHING = "RESEARCHING"
     SUPPORTED = "SUPPORTED"
     DISPUTED = "DISPUTED"
-    NEEDS_EVIDENCE = "NEEDS_EVIDENCE"
+    REJECTED = "REJECTED"
+    RESOLVED = "RESOLVED"
+
+class AssertionOrigin(str, Enum):
+    FRAMEWORK = "FRAMEWORK"
+    BLIP = "BLIP"
+    USER = "USER"
+    IMPORTED = "IMPORTED"
+
+class BurdenOfProof(str, Enum):
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
 
 class EvidenceType(str, Enum):
     GOVERNMENT = "GOVERNMENT"
@@ -155,12 +193,15 @@ class EvidenceOut(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-class ClaimCreate(BaseModel):
+class AssertionCreate(BaseModel):
     statement: str = Field(min_length=1)
-    category: ClaimCategory = ClaimCategory.GENERAL
+    category: AssertionCategory = AssertionCategory.GENERAL
     confidence: int = Field(default=50, ge=0, le=100)
     importance: Importance = Importance.MEDIUM
-    status: ClaimStatus = ClaimStatus.NEEDS_EVIDENCE
+    status: AssertionStatus = AssertionStatus.RESEARCHING
+    origin: AssertionOrigin = AssertionOrigin.USER
+    burden_of_proof: BurdenOfProof = BurdenOfProof.MEDIUM
+    reason: Optional[str] = None
 
     @field_validator("statement")
     @classmethod
@@ -170,12 +211,14 @@ class ClaimCreate(BaseModel):
             raise ValueError("statement must not be blank")
         return value
 
-class ClaimUpdate(BaseModel):
+class AssertionUpdate(BaseModel):
     statement: Optional[str] = Field(default=None, min_length=1)
-    category: Optional[ClaimCategory] = None
+    category: Optional[AssertionCategory] = None
     confidence: Optional[int] = Field(default=None, ge=0, le=100)
     importance: Optional[Importance] = None
-    status: Optional[ClaimStatus] = None
+    status: Optional[AssertionStatus] = None
+    burden_of_proof: Optional[BurdenOfProof] = None
+    reason: Optional[str] = None
 
     @field_validator("statement")
     @classmethod
@@ -187,34 +230,75 @@ class ClaimUpdate(BaseModel):
             raise ValueError("statement must not be blank")
         return value
 
-    @field_validator("category", "confidence", "importance", "status")
+    @field_validator("category", "confidence", "importance", "status", "burden_of_proof")
     @classmethod
-    def claim_field_not_null(cls, value):
+    def assertion_field_not_null(cls, value):
         if value is None:
             raise ValueError("must not be null")
         return value
 
-class ClaimOut(BaseModel):
+class AssertionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     decision_id: int
     statement: str
-    category: ClaimCategory
+    category: AssertionCategory
     confidence: int
     importance: Importance
-    status: ClaimStatus
+    status: AssertionStatus
+    origin: AssertionOrigin
+    burden_of_proof: BurdenOfProof
+    reason: Optional[str]
+    rejected_at: Optional[datetime]
     created_at: datetime
     updated_at: datetime
     evidence: list[EvidenceOut] = Field(default_factory=list)
 
-class EvidenceSummary(BaseModel):
-    total_claims: int
-    claims_with_evidence: int
-    claims_needing_evidence: int
-    supported_claims: int
-    disputed_claims: int
+class AssertionSummary(BaseModel):
+    total_active_assertions: int
+    completed_assertions: int
+    researching_assertions: int
+    proposed_blip_suggestions: int
+    rejected_assertions: int
+    critical_assertions: int
+    assertions_with_evidence: int
+    assertions_needing_evidence: int
+    disputed_assertions: int
     weighted_evidence_confidence: Optional[float]
+    research_completeness: Optional[float]
+
+# Compatibility schemas for the retained /claims routes.
+class LegacyClaimStatus(str, Enum):
+    OPEN = "OPEN"
+    NEEDS_EVIDENCE = "NEEDS_EVIDENCE"
+    SUPPORTED = "SUPPORTED"
+    DISPUTED = "DISPUTED"
+
+class ClaimCreate(BaseModel):
+    statement: str = Field(min_length=1)
+    category: AssertionCategory = AssertionCategory.GENERAL
+    confidence: int = Field(default=50, ge=0, le=100)
+    importance: Importance = Importance.MEDIUM
+    status: LegacyClaimStatus = LegacyClaimStatus.NEEDS_EVIDENCE
+
+    @field_validator("statement")
+    @classmethod
+    def statement_non_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("assertion statement must not be blank")
+        return value
+
+class ClaimUpdate(BaseModel):
+    statement: Optional[str] = Field(default=None, min_length=1)
+    category: Optional[AssertionCategory] = None
+    confidence: Optional[int] = Field(default=None, ge=0, le=100)
+    importance: Optional[Importance] = None
+    status: Optional[LegacyClaimStatus] = None
+
+ClaimOut = AssertionOut
+EvidenceSummary = AssertionSummary
 
 class MarketAnswerUpdate(BaseModel):
     answer: str = ""

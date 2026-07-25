@@ -35,6 +35,7 @@ export type Decision = {
 
 export type DecisionWorkspace = {
   decision: Decision;
+  thesis: Thesis | null;
   workflow: Array<{
     code: string;
     label: string;
@@ -87,9 +88,27 @@ export type MarketIntelligence = {
   total_count: number;
 };
 
-export type ClaimCategory = "MARKET" | "AREA" | "SITE" | "FINANCIAL" | "RISK" | "GENERAL";
+export type Thesis = {
+  id: number;
+  decision_id: number;
+  statement: string;
+  objective: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AssertionCategory = "MARKET" | "AREA" | "SITE" | "FINANCIAL" | "RISK" | "GENERAL";
 export type Importance = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-export type ClaimStatus = "OPEN" | "SUPPORTED" | "DISPUTED" | "NEEDS_EVIDENCE";
+export type AssertionStatus =
+  | "PROPOSED"
+  | "ACCEPTED"
+  | "RESEARCHING"
+  | "SUPPORTED"
+  | "DISPUTED"
+  | "REJECTED"
+  | "RESOLVED";
+export type AssertionOrigin = "FRAMEWORK" | "BLIP" | "USER" | "IMPORTED";
+export type BurdenOfProof = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type EvidenceType =
   | "GOVERNMENT"
   | "COMPANY"
@@ -117,26 +136,35 @@ export type Evidence = {
   updated_at: string;
 };
 
-export type Claim = {
+export type Assertion = {
   id: number;
   decision_id: number;
   statement: string;
-  category: ClaimCategory;
+  category: AssertionCategory;
   confidence: number;
   importance: Importance;
-  status: ClaimStatus;
+  status: AssertionStatus;
+  origin: AssertionOrigin;
+  burden_of_proof: BurdenOfProof;
+  reason: string | null;
+  rejected_at: string | null;
   created_at: string;
   updated_at: string;
   evidence: Evidence[];
 };
 
-export type EvidenceSummary = {
-  total_claims: number;
-  claims_with_evidence: number;
-  claims_needing_evidence: number;
-  supported_claims: number;
-  disputed_claims: number;
+export type AssertionSummary = {
+  total_active_assertions: number;
+  completed_assertions: number;
+  researching_assertions: number;
+  proposed_blip_suggestions: number;
+  rejected_assertions: number;
+  critical_assertions: number;
+  assertions_with_evidence: number;
+  assertions_needing_evidence: number;
+  disputed_assertions: number;
   weighted_evidence_confidence: number | null;
+  research_completeness: number | null;
 };
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -208,38 +236,53 @@ export const createDecision = (payload: {
     body: JSON.stringify(payload)
   });
 
-export const getClaims = (decisionId: number) =>
-  request<Claim[]>(`/decisions/${decisionId}/claims`);
+export const getThesis = (decisionId: number) =>
+  request<Thesis | null>(`/decisions/${decisionId}/thesis`);
 
-export const getClaim = (claimId: number) =>
-  request<Claim>(`/claims/${claimId}`);
+export const saveThesis = (
+  decisionId: number,
+  payload: { statement: string; objective: string | null }
+) =>
+  request<Thesis>(`/decisions/${decisionId}/thesis`, {
+    method: "PUT",
+    body: JSON.stringify(payload)
+  });
 
-export const createClaim = (
+export const getAssertions = (decisionId: number) =>
+  request<Assertion[]>(`/decisions/${decisionId}/assertions`);
+
+export const getAssertion = (assertionId: number) =>
+  request<Assertion>(`/assertions/${assertionId}`);
+
+export const createAssertion = (
   decisionId: number,
   payload: {
     statement: string;
-    category: ClaimCategory;
+    category: AssertionCategory;
     confidence: number;
     importance: Importance;
-    status?: ClaimStatus;
+    burden_of_proof: BurdenOfProof;
+    origin?: AssertionOrigin;
+    status?: AssertionStatus;
+    reason?: string | null;
   }
 ) =>
-  request<Claim>(`/decisions/${decisionId}/claims`, {
+  request<Assertion>(`/decisions/${decisionId}/assertions`, {
     method: "POST",
     body: JSON.stringify(payload)
   });
 
-export const updateClaim = (
-  claimId: number,
-  payload: Partial<Pick<Claim, "statement" | "category" | "confidence" | "importance" | "status">>
+export const updateAssertion = (
+  assertionId: number,
+  payload: Partial<Pick<Assertion, "statement" | "category" | "confidence" | "importance" | "status" | "burden_of_proof" | "reason">>
 ) =>
-  request<Claim>(`/claims/${claimId}`, {
+  request<Assertion>(`/assertions/${assertionId}`, {
     method: "PATCH",
     body: JSON.stringify(payload)
   });
 
-export const deleteClaim = (claimId: number) =>
-  request<void>(`/claims/${claimId}`, { method: "DELETE" });
+export const deleteAssertion = (assertionId: number) =>
+  request<void>(`/assertions/${assertionId}`, { method: "DELETE" });
 
 export type EvidencePayload = {
   title: string;
@@ -252,8 +295,8 @@ export type EvidencePayload = {
   observed_at: string | null;
 };
 
-export const addEvidence = (claimId: number, payload: EvidencePayload) =>
-  request<Evidence>(`/claims/${claimId}/evidence`, {
+export const addEvidence = (assertionId: number, payload: EvidencePayload) =>
+  request<Evidence>(`/assertions/${assertionId}/evidence`, {
     method: "POST",
     body: JSON.stringify(payload)
   });
@@ -270,5 +313,14 @@ export const updateEvidence = (
 export const deleteEvidence = (evidenceId: number) =>
   request<void>(`/evidence/${evidenceId}`, { method: "DELETE" });
 
-export const getEvidenceSummary = (decisionId: number) =>
-  request<EvidenceSummary>(`/decisions/${decisionId}/evidence-summary`);
+export const getAssertionSummary = (decisionId: number) =>
+  request<AssertionSummary>(`/decisions/${decisionId}/assertion-summary`);
+
+export const getAssertionInbox = (decisionId: number) =>
+  request<Assertion[]>(`/decisions/${decisionId}/assertion-inbox`);
+
+export const acceptAssertion = (assertionId: number) =>
+  request<Assertion>(`/assertions/${assertionId}/accept`, { method: "POST" });
+
+export const rejectAssertion = (assertionId: number) =>
+  request<Assertion>(`/assertions/${assertionId}/reject`, { method: "POST" });

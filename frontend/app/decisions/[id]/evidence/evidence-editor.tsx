@@ -2,29 +2,32 @@
 
 import { FormEvent, useMemo, useState } from "react";
 import {
-  Claim,
-  ClaimCategory,
-  ClaimStatus,
+  Assertion,
+  AssertionCategory,
+  AssertionOrigin,
+  AssertionStatus,
+  AssertionSummary,
+  BurdenOfProof,
   Evidence,
   EvidencePayload,
   EvidencePosition,
   EvidenceQuality,
-  EvidenceSummary,
   EvidenceType,
   Importance,
   addEvidence,
-  createClaim,
-  deleteClaim,
+  createAssertion,
+  deleteAssertion,
   deleteEvidence,
-  getClaims,
-  getEvidenceSummary,
-  updateClaim,
+  getAssertions,
+  getAssertionSummary,
+  updateAssertion,
   updateEvidence
 } from "@/lib/api";
 
-const categories: ClaimCategory[] = ["MARKET", "AREA", "SITE", "FINANCIAL", "RISK", "GENERAL"];
+const categories: AssertionCategory[] = ["MARKET", "AREA", "SITE", "FINANCIAL", "RISK", "GENERAL"];
 const importances: Importance[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
-const statuses: ClaimStatus[] = ["OPEN", "SUPPORTED", "DISPUTED", "NEEDS_EVIDENCE"];
+const statuses: AssertionStatus[] = ["ACCEPTED", "RESEARCHING", "SUPPORTED", "DISPUTED", "RESOLVED"];
+const burdens: BurdenOfProof[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 const evidenceTypes: EvidenceType[] = [
   "GOVERNMENT", "COMPANY", "INDUSTRY", "NEWS", "INTERVIEW",
   "SITE_VISIT", "INTERNAL", "OTHER"
@@ -51,51 +54,55 @@ function ErrorMessage({ message }: { message: string }) {
   return message ? <div className="form-error" role="alert">{message}</div> : null;
 }
 
-export default function EvidenceEditor({
+export default function AssertionEditor({
   decisionId,
-  initialClaims,
+  initialAssertions,
   initialSummary
 }: {
   decisionId: number;
-  initialClaims: Claim[];
-  initialSummary: EvidenceSummary;
+  initialAssertions: Assertion[];
+  initialSummary: AssertionSummary;
 }) {
-  const [claims, setClaims] = useState(initialClaims);
+  const [assertions, setAssertions] = useState(initialAssertions);
   const [summary, setSummary] = useState(initialSummary);
-  const [selectedClaimId, setSelectedClaimId] = useState<number | null>(
-    initialClaims[0]?.id ?? null
+  const [selectedAssertionId, setSelectedAssertionId] = useState<number | null>(
+    initialAssertions[0]?.id ?? null
   );
   const [selectedEvidenceId, setSelectedEvidenceId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [showClaimForm, setShowClaimForm] = useState(initialClaims.length === 0);
-  const [claimDraft, setClaimDraft] = useState({
+  const [confirmingAssertionDelete, setConfirmingAssertionDelete] = useState(false);
+  const [confirmingEvidenceId, setConfirmingEvidenceId] = useState<number | null>(null);
+  const [showAssertionForm, setShowAssertionForm] = useState(initialAssertions.length === 0);
+  const [assertionDraft, setAssertionDraft] = useState({
     statement: "",
-    category: "GENERAL" as ClaimCategory,
+    category: "GENERAL" as AssertionCategory,
     confidence: 50,
-    importance: "MEDIUM" as Importance
+    importance: "MEDIUM" as Importance,
+    burden_of_proof: "MEDIUM" as BurdenOfProof,
+    origin: "USER" as AssertionOrigin
   });
   const [evidenceDraft, setEvidenceDraft] = useState<EvidencePayload>(emptyEvidence);
 
-  const selectedClaim = useMemo(
-    () => claims.find((claim) => claim.id === selectedClaimId) ?? null,
-    [claims, selectedClaimId]
+  const selectedAssertion = useMemo(
+    () => assertions.find((assertion) => assertion.id === selectedAssertionId) ?? null,
+    [assertions, selectedAssertionId]
   );
-  const selectedEvidence = selectedClaim?.evidence.find(
+  const selectedEvidence = selectedAssertion?.evidence.find(
     (item) => item.id === selectedEvidenceId
   ) ?? null;
 
-  async function refresh(preferredClaimId?: number | null) {
-    const [nextClaims, nextSummary] = await Promise.all([
-      getClaims(decisionId),
-      getEvidenceSummary(decisionId)
+  async function refresh(preferredAssertionId?: number | null) {
+    const [nextAssertions, nextSummary] = await Promise.all([
+      getAssertions(decisionId),
+      getAssertionSummary(decisionId)
     ]);
-    setClaims(nextClaims);
+    setAssertions(nextAssertions);
     setSummary(nextSummary);
-    if (preferredClaimId !== undefined) {
-      setSelectedClaimId(preferredClaimId);
-    } else if (selectedClaimId && !nextClaims.some((claim) => claim.id === selectedClaimId)) {
-      setSelectedClaimId(nextClaims[0]?.id ?? null);
+    if (preferredAssertionId !== undefined) {
+      setSelectedAssertionId(preferredAssertionId);
+    } else if (selectedAssertionId && !nextAssertions.some((assertion) => assertion.id === selectedAssertionId)) {
+      setSelectedAssertionId(nextAssertions[0]?.id ?? null);
     }
   }
 
@@ -111,44 +118,57 @@ export default function EvidenceEditor({
     }
   }
 
-  function submitClaim(event: FormEvent) {
+  function submitAssertion(event: FormEvent) {
     event.preventDefault();
     run(async () => {
-      const claim = await createClaim(decisionId, claimDraft);
-      await refresh(claim.id);
-      setClaimDraft({ statement: "", category: "GENERAL", confidence: 50, importance: "MEDIUM" });
-      setShowClaimForm(false);
+      const assertion = await createAssertion(decisionId, assertionDraft);
+      await refresh(assertion.id);
+      setAssertionDraft({
+        statement: "",
+        category: "GENERAL",
+        confidence: 50,
+        importance: "MEDIUM",
+        burden_of_proof: "MEDIUM",
+        origin: "USER"
+      });
+      setShowAssertionForm(false);
     });
   }
 
-  function saveClaim(event: FormEvent<HTMLFormElement>) {
+  function saveAssertion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedClaim) return;
+    if (!selectedAssertion) return;
     const form = new FormData(event.currentTarget);
     run(async () => {
-      await updateClaim(selectedClaim.id, {
+      await updateAssertion(selectedAssertion.id, {
         confidence: Number(form.get("confidence")),
         importance: form.get("importance") as Importance,
-        status: form.get("status") as ClaimStatus
+        status: form.get("status") as AssertionStatus,
+        burden_of_proof: form.get("burden_of_proof") as BurdenOfProof
       });
-      await refresh(selectedClaim.id);
+      await refresh(selectedAssertion.id);
     });
   }
 
-  function removeClaim() {
-    if (!selectedClaim || !window.confirm("Delete this claim and all of its evidence?")) return;
+  function removeAssertion() {
+    if (!selectedAssertion) return;
+    if (!confirmingAssertionDelete) {
+      setConfirmingAssertionDelete(true);
+      return;
+    }
     run(async () => {
-      await deleteClaim(selectedClaim.id);
+      await deleteAssertion(selectedAssertion.id);
       await refresh(null);
       setSelectedEvidenceId(null);
+      setConfirmingAssertionDelete(false);
     });
   }
 
   function submitEvidence(event: FormEvent) {
     event.preventDefault();
-    if (!selectedClaim) return;
+    if (!selectedAssertion) return;
     run(async () => {
-      await addEvidence(selectedClaim.id, {
+      await addEvidence(selectedAssertion.id, {
         ...evidenceDraft,
         source_url: evidenceDraft.source_url || null,
         notes: evidenceDraft.notes || null,
@@ -156,7 +176,7 @@ export default function EvidenceEditor({
           ? `${evidenceDraft.observed_at}T00:00:00`
           : null
       });
-      await refresh(selectedClaim.id);
+      await refresh(selectedAssertion.id);
       setEvidenceDraft(emptyEvidence);
     });
   }
@@ -178,23 +198,27 @@ export default function EvidenceEditor({
           ? `${String(form.get("observed_at"))}T00:00:00`
           : null
       });
-      await refresh(selectedClaim?.id);
+      await refresh(selectedAssertion?.id);
       setSelectedEvidenceId(null);
     });
   }
 
   function removeEvidence(item: Evidence) {
-    if (!window.confirm(`Delete evidence “${item.title}”?`)) return;
+    if (confirmingEvidenceId !== item.id) {
+      setConfirmingEvidenceId(item.id);
+      return;
+    }
     run(async () => {
       await deleteEvidence(item.id);
-      await refresh(selectedClaim?.id);
+      await refresh(selectedAssertion?.id);
       setSelectedEvidenceId(null);
+      setConfirmingEvidenceId(null);
     });
   }
 
   return (
     <>
-      <section className="evidence-summary-grid" aria-label="Evidence summary">
+      <section className="evidence-summary-grid" aria-label="Assertion summary">
         <div className="card evidence-confidence-card">
           <div className="metric-label">Evidence Confidence</div>
           <div className="metric-value">
@@ -202,12 +226,13 @@ export default function EvidenceEditor({
               ? "—"
               : `${summary.weighted_evidence_confidence}%`}
           </div>
-          <div className="subtle">Importance-weighted claim confidence, separate from Overall Decision Confidence.</div>
+          <div className="subtle">Importance-weighted assertion confidence, separate from Overall Decision Confidence.</div>
         </div>
-        <div className="card"><div className="metric-label">Total Claims</div><div className="metric-value">{summary.total_claims}</div></div>
-        <div className="card"><div className="metric-label">Claims With Evidence</div><div className="metric-value">{summary.claims_with_evidence}</div></div>
-        <div className="card"><div className="metric-label">Claims Needing Evidence</div><div className="metric-value">{summary.claims_needing_evidence}</div></div>
-        <div className="card"><div className="metric-label">Disputed Claims</div><div className="metric-value">{summary.disputed_claims}</div></div>
+        <div className="card"><div className="metric-label">Research Completeness</div><div className="metric-value">{summary.research_completeness === null ? "—" : `${summary.research_completeness}%`}</div></div>
+        <div className="card"><div className="metric-label">Total Active Assertions</div><div className="metric-value">{summary.total_active_assertions}</div></div>
+        <div className="card"><div className="metric-label">Assertions With Evidence</div><div className="metric-value">{summary.assertions_with_evidence}</div></div>
+        <div className="card"><div className="metric-label">Assertions Needing Evidence</div><div className="metric-value">{summary.assertions_needing_evidence}</div></div>
+        <div className="card"><div className="metric-label">Disputed Assertions</div><div className="metric-value">{summary.disputed_assertions}</div></div>
       </section>
 
       <ErrorMessage message={error} />
@@ -216,71 +241,83 @@ export default function EvidenceEditor({
         <section>
           <div className="section-head">
             <div>
-              <div className="eyebrow">Claims</div>
-              <h2>Decision claims</h2>
+              <div className="eyebrow">Assertions</div>
+              <h2>Decision assertions</h2>
             </div>
-            <button className="button" type="button" onClick={() => setShowClaimForm(!showClaimForm)}>
-              {showClaimForm ? "Cancel" : "Add claim"}
+            <button className="button" type="button" onClick={() => setShowAssertionForm(!showAssertionForm)}>
+              {showAssertionForm ? "Cancel" : "Add assertion"}
             </button>
           </div>
 
-          {showClaimForm && (
-            <form className="card evidence-form" onSubmit={submitClaim}>
+          {showAssertionForm && (
+            <form className="card evidence-form" onSubmit={submitAssertion}>
               <label className="field full">
-                <span>Claim statement</span>
+                <span>Assertion statement</span>
                 <textarea
                   required
-                  value={claimDraft.statement}
-                  onChange={(event) => setClaimDraft({ ...claimDraft, statement: event.target.value })}
-                  placeholder="State a specific, testable claim."
+                  value={assertionDraft.statement}
+                  onChange={(event) => setAssertionDraft({ ...assertionDraft, statement: event.target.value })}
+                  placeholder="State a specific, testable assertion."
                 />
               </label>
               <label className="field">
                 <span>Category</span>
-                <select value={claimDraft.category} onChange={(event) => setClaimDraft({ ...claimDraft, category: event.target.value as ClaimCategory })}>
+                <select value={assertionDraft.category} onChange={(event) => setAssertionDraft({ ...assertionDraft, category: event.target.value as AssertionCategory })}>
                   {categories.map((value) => <option key={value}>{value}</option>)}
                 </select>
               </label>
               <label className="field">
                 <span>Confidence (0–100)</span>
-                <input type="number" min="0" max="100" required value={claimDraft.confidence} onChange={(event) => setClaimDraft({ ...claimDraft, confidence: Number(event.target.value) })} />
+                <input type="number" min="0" max="100" required value={assertionDraft.confidence} onChange={(event) => setAssertionDraft({ ...assertionDraft, confidence: Number(event.target.value) })} />
               </label>
               <label className="field">
                 <span>Importance</span>
-                <select value={claimDraft.importance} onChange={(event) => setClaimDraft({ ...claimDraft, importance: event.target.value as Importance })}>
+                <select value={assertionDraft.importance} onChange={(event) => setAssertionDraft({ ...assertionDraft, importance: event.target.value as Importance })}>
                   {importances.map((value) => <option key={value}>{value}</option>)}
                 </select>
               </label>
-              <div className="field form-actions"><button className="button" disabled={saving}>Create claim</button></div>
+              <label className="field">
+                <span>Burden of proof</span>
+                <select value={assertionDraft.burden_of_proof} onChange={(event) => setAssertionDraft({ ...assertionDraft, burden_of_proof: event.target.value as BurdenOfProof })}>
+                  {burdens.map((value) => <option key={value}>{value}</option>)}
+                </select>
+              </label>
+              <div className="field">
+                <span>Origin</span>
+                <div className="origin-readonly">User</div>
+              </div>
+              <div className="field full form-actions"><button className="button" disabled={saving}>Add Assertion</button></div>
             </form>
           )}
 
-          {!claims.length ? (
+          {!assertions.length ? (
             <div className="card evidence-empty">
-              <strong>No claims have been recorded for this decision.</strong>
-              <span>Add the first claim to begin building an evidence-backed decision.</span>
+              <strong>No active assertions have been recorded for this decision.</strong>
+              <span>Add an assertion or review BLIP suggestions to begin testing the thesis.</span>
             </div>
           ) : (
-            <div className="claim-list">
-              {claims.map((claim) => {
-                const supports = claim.evidence.filter((item) => item.position === "SUPPORTS").length;
-                const contradicts = claim.evidence.filter((item) => item.position === "CONTRADICTS").length;
+            <div className="assertion-list">
+              {assertions.map((assertion) => {
+                const supports = assertion.evidence.filter((item) => item.position === "SUPPORTS").length;
+                const contradicts = assertion.evidence.filter((item) => item.position === "CONTRADICTS").length;
                 return (
                   <button
                     type="button"
-                    key={claim.id}
-                    className={`card claim-card ${claim.id === selectedClaimId ? "selected" : ""}`}
-                    onClick={() => { setSelectedClaimId(claim.id); setSelectedEvidenceId(null); }}
+                    key={assertion.id}
+                    className={`card assertion-card ${assertion.id === selectedAssertionId ? "selected" : ""}`}
+                    onClick={() => { setSelectedAssertionId(assertion.id); setSelectedEvidenceId(null); }}
                   >
-                    <div className="claim-card-head">
-                      <span className="badge">{formatLabel(claim.status)}</span>
-                      <span className="claim-confidence">{claim.confidence}% confidence</span>
+                    <div className="assertion-card-head">
+                      <span className="badge">{formatLabel(assertion.status)}</span>
+                      <span className="assertion-confidence">{assertion.confidence}% confidence</span>
                     </div>
-                    <strong>{claim.statement}</strong>
-                    <div className="claim-meta">
-                      <span>{formatLabel(claim.category)}</span>
-                      <span>{formatLabel(claim.importance)} importance</span>
-                      <span>{claim.evidence.length} evidence</span>
+                    <strong>{assertion.statement}</strong>
+                    <div className="assertion-meta">
+                      <span>{formatLabel(assertion.category)}</span>
+                      <span>{formatLabel(assertion.importance)} importance</span>
+                      <span>{formatLabel(assertion.burden_of_proof)} burden</span>
+                      <span className={`origin-badge origin-${assertion.origin.toLowerCase()}`}>{formatLabel(assertion.origin)}</span>
+                      <span>{assertion.evidence.length} evidence</span>
                       <span className="supports-text">{supports} supporting</span>
                       <span className="contradicts-text">{contradicts} contradicting</span>
                     </div>
@@ -292,48 +329,62 @@ export default function EvidenceEditor({
         </section>
 
         <aside>
-          {selectedClaim ? (
+          {selectedAssertion ? (
             <div className="stack">
-              <section className="card claim-detail">
-                <div className="eyebrow">Claim detail</div>
-                <h2>{selectedClaim.statement}</h2>
-                <div className="claim-meta">
-                  <span>{formatLabel(selectedClaim.category)}</span>
-                  <span>{formatLabel(selectedClaim.status)}</span>
+              <section className="card assertion-detail">
+                <div className="eyebrow">Assertion detail</div>
+                <h2>{selectedAssertion.statement}</h2>
+                <div className="assertion-meta">
+                  <span>{formatLabel(selectedAssertion.category)}</span>
+                  <span>{formatLabel(selectedAssertion.status)}</span>
+                  <span className={`origin-badge origin-${selectedAssertion.origin.toLowerCase()}`}>{formatLabel(selectedAssertion.origin)}</span>
+                  <span>{formatLabel(selectedAssertion.burden_of_proof)} burden of proof</span>
                 </div>
-                <form className="claim-edit-grid" onSubmit={saveClaim}>
+                {selectedAssertion.reason && (
+                  <p className="assertion-reason">{selectedAssertion.reason}</p>
+                )}
+                <form className="assertion-edit-grid" onSubmit={saveAssertion}>
                   <label className="field">
                     <span>Confidence</span>
-                    <input name="confidence" type="number" min="0" max="100" defaultValue={selectedClaim.confidence} required />
+                    <input name="confidence" type="number" min="0" max="100" defaultValue={selectedAssertion.confidence} required />
                   </label>
                   <label className="field">
                     <span>Importance</span>
-                    <select name="importance" defaultValue={selectedClaim.importance}>
+                    <select name="importance" defaultValue={selectedAssertion.importance}>
                       {importances.map((value) => <option key={value}>{value}</option>)}
                     </select>
                   </label>
                   <label className="field">
                     <span>Status</span>
-                    <select name="status" defaultValue={selectedClaim.status}>
+                    <select name="status" defaultValue={selectedAssertion.status}>
                       {statuses.map((value) => <option key={value}>{value}</option>)}
                     </select>
                   </label>
+                  <label className="field">
+                    <span>Burden of proof</span>
+                    <select name="burden_of_proof" defaultValue={selectedAssertion.burden_of_proof}>
+                      {burdens.map((value) => <option key={value}>{value}</option>)}
+                    </select>
+                  </label>
                   <div className="form-actions">
-                    <button className="button" disabled={saving}>Save claim</button>
-                    <button className="text-button danger-text" type="button" onClick={removeClaim}>Delete</button>
+                    <button className="button" disabled={saving}>Save assertion</button>
+                    <button className="text-button danger-text" type="button" onClick={removeAssertion}>
+                      {confirmingAssertionDelete ? "Confirm delete assertion" : "Delete"}
+                    </button>
+                    {confirmingAssertionDelete && <button className="text-button" type="button" onClick={() => setConfirmingAssertionDelete(false)}>Cancel</button>}
                   </div>
                 </form>
               </section>
 
               <section className="card">
                 <div className="eyebrow">Attached evidence</div>
-                {!selectedClaim.evidence.length ? (
-                  <p className="evidence-empty-inline">This claim has not yet been supported by evidence.</p>
+                {!selectedAssertion.evidence.length ? (
+                  <p className="evidence-empty-inline">This assertion has not yet been supported by evidence.</p>
                 ) : (
                   <div className="evidence-list">
-                    {selectedClaim.evidence.map((item) => (
+                    {selectedAssertion.evidence.map((item) => (
                       <article key={item.id} className={`evidence-item position-${item.position.toLowerCase()}`}>
-                        <div className="claim-card-head">
+                        <div className="assertion-card-head">
                           <span className={`position-badge ${item.position.toLowerCase()}`}>{formatLabel(item.position)}</span>
                           <span className="subtle">{formatLabel(item.quality)} quality</span>
                         </div>
@@ -347,7 +398,10 @@ export default function EvidenceEditor({
                         {item.notes && <p>{item.notes}</p>}
                         <div className="evidence-actions">
                           <button className="text-button" type="button" onClick={() => setSelectedEvidenceId(item.id)}>Edit</button>
-                          <button className="text-button danger-text" type="button" onClick={() => removeEvidence(item)}>Delete</button>
+                          <button className="text-button danger-text" type="button" onClick={() => removeEvidence(item)}>
+                            {confirmingEvidenceId === item.id ? "Confirm delete evidence" : "Delete"}
+                          </button>
+                          {confirmingEvidenceId === item.id && <button className="text-button" type="button" onClick={() => setConfirmingEvidenceId(null)}>Cancel</button>}
                         </div>
                       </article>
                     ))}
@@ -373,7 +427,7 @@ export default function EvidenceEditor({
               </form>
             </div>
           ) : (
-            <div className="card evidence-empty"><span>Select a claim to review its evidence.</span></div>
+            <div className="card evidence-empty"><span>Select an assertion to review its evidence.</span></div>
           )}
         </aside>
       </div>

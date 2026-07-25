@@ -407,9 +407,9 @@ textarea { min-height: 100px; resize: vertical; }
 
 .evidence-form .full { grid-column: 1 / -1; }
 .form-actions { display: flex; align-items: flex-end; gap: 10px; }
-.claim-list { display: grid; gap: 12px; }
+.assertion-list { display: grid; gap: 12px; }
 
-.claim-card {
+.assertion-card {
   width: 100%;
   text-align: left;
   cursor: pointer;
@@ -417,32 +417,32 @@ textarea { min-height: 100px; resize: vertical; }
   transition: border-color .15s ease, box-shadow .15s ease;
 }
 
-.claim-card:hover, .claim-card.selected {
+.assertion-card:hover, .assertion-card.selected {
   border-color: #84adff;
   box-shadow: 0 5px 18px rgba(40,120,255,.09);
 }
 
-.claim-card.selected {
+.assertion-card.selected {
   box-shadow: inset 3px 0 0 var(--blue), 0 5px 18px rgba(40,120,255,.09);
 }
 
-.claim-card > strong {
+.assertion-card > strong {
   display: block;
   margin: 13px 0 12px;
   font-size: 16px;
   line-height: 1.45;
 }
 
-.claim-card-head {
+.assertion-card-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
 }
 
-.claim-confidence { color: var(--muted); font-size: 12px; font-weight: 700; }
+.assertion-confidence { color: var(--muted); font-size: 12px; font-weight: 700; }
 
-.claim-meta {
+.assertion-meta {
   display: flex;
   gap: 7px 14px;
   flex-wrap: wrap;
@@ -453,9 +453,9 @@ textarea { min-height: 100px; resize: vertical; }
 
 .supports-text { color: var(--success); }
 .contradicts-text { color: #b54708; }
-.claim-detail h2 { font-size: 20px; line-height: 1.4; margin: 10px 0; }
+.assertion-detail h2 { font-size: 20px; line-height: 1.4; margin: 10px 0; }
 
-.claim-edit-grid {
+.assertion-edit-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
@@ -464,7 +464,7 @@ textarea { min-height: 100px; resize: vertical; }
   border-top: 1px solid var(--line);
 }
 
-.claim-edit-grid .form-actions { grid-column: 1 / -1; }
+.assertion-edit-grid .form-actions { grid-column: 1 / -1; }
 
 .text-button {
   border: 0;
@@ -751,9 +751,137 @@ textarea { min-height: 100px; resize: vertical; }
 }
 
 @media (max-width: 650px) {
-  .evidence-summary-grid, .claim-edit-grid, .evidence-form { grid-template-columns: 1fr; }
+  .evidence-summary-grid, .assertion-edit-grid, .evidence-form { grid-template-columns: 1fr; }
   .evidence-form .full { grid-column: auto; }
-  .claim-edit-grid .form-actions { grid-column: auto; }
+  .assertion-edit-grid .form-actions { grid-column: auto; }
   .evidence-card-heading { flex-direction: column; }
   .evidence-card-stats { text-align: left; }
+}
+
+.button-blue { background: var(--blue); }
+.button-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: 8px;
+  border-radius: 99px;
+  background: white;
+  color: var(--blue);
+  font-size: 11px;
+}
+
+.secondary-button {
+  background: var(--blue-soft);
+  color: #175cd3;
+}
+
+.board-question {
+  max-width: 820px;
+  margin: 14px 0 0;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.thesis-card {
+  margin-bottom: 16px;
+  border-top: 4px solid var(--navy);
+}
+
+.thesis-statement {
+  max-width: 980px;
+  margin: 15px 0 10px;
+  font-size: 21px;
+  font-weight: 760;
+  line-height: 1.45;
+  letter-spacing: -.3px;
+}
+
+.thesis-objective {
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.thesis-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.board-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+.board-metrics .card { min-width: 0; }
+.board-metrics .subtle { margin: 8px 0 0; font-size: 12px; }
+.research-completeness-card { border-top: 3px solid #805ad5; }
+
+.board-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.board-assertion, .gap-item {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.4;
+}
+
+.board-assertion:last-child, .gap-item:last-child { border-bottom: 0; }
+.gap-item span { color: var(--muted); font-size: 12px; }
+.blip-suggestions-card { border-left: 4px solid #5b73d6; }
+.suggestion-previews { margin: 14px 0; }
+.suggestion-previews p { padding-bottom: 10px; border-bottom: 1px solid var(--line); line-height: 1.45; }
+
+.origin-badge {
+  display: inline-flex;
+  width: fit-content;
+  border-radius: 99px;
+  padding: 3px 8px;
+  font-size: 10px;
+  font-weight: 850;
+}
+
+.origin-framework { background: #f2f4f7; color: #344054; }
+.origin-blip { background: #eef4ff; color: #3538cd; }
+.origin-user { background: #ecfdf3; color: #067647; }
+.origin-imported { background: #fff6ed; color: #b54708; }
+.origin-readonly {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #f9fafb;
+  color: var(--muted);
+  font-weight: 700;
+}
+.assertion-reason {
+  padding: 12px;
+  border-radius: 9px;
+  background: #f8faff;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.inbox-shell { margin-top: 24px; }
+.inbox-list { display: grid; gap: 16px; max-width: 960px; }
+.suggestion-card { border-left: 4px solid #8098f9; }
+.suggestion-card h2 { max-width: 780px; margin: 15px 0 8px; line-height: 1.4; }
+.suggestion-reason { max-width: 780px; color: var(--muted); line-height: 1.55; }
+.suggestion-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.badge.provisional { background: #f2f4f7; color: #475467; }
+.inbox-edit-form { margin: 16px 0 0; box-shadow: none; }
+.inbox-empty { max-width: 760px; }
+
+@media (max-width: 900px) {
+  .board-metrics, .board-grid { grid-template-columns: 1fr; }
+  .decision-head { align-items: flex-start; flex-direction: column; }
 }

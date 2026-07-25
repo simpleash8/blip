@@ -1,6 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ApiError, getDecisionWorkspace, getEvidenceSummary } from "@/lib/api";
+import {
+  ApiError,
+  getAssertionInbox,
+  getAssertionSummary,
+  getAssertions,
+  getDecisionWorkspace
+} from "@/lib/api";
+import { getDecisionBoardAction } from "@/lib/decision-board";
+import ThesisCard from "./thesis-card";
+
+function percent(value: number | null) {
+  return value === null ? "—" : `${value}%`;
+}
 
 export default async function DecisionPage({
   params
@@ -11,124 +23,154 @@ export default async function DecisionPage({
   const decisionId = Number(id);
   if (!Number.isInteger(decisionId) || decisionId <= 0) notFound();
 
-  let data;
-  let evidenceSummary;
   try {
-    [data, evidenceSummary] = await Promise.all([
+    const [workspace, assertions, summary, suggestions] = await Promise.all([
       getDecisionWorkspace(decisionId),
-      getEvidenceSummary(decisionId)
+      getAssertions(decisionId),
+      getAssertionSummary(decisionId),
+      getAssertionInbox(decisionId)
     ]);
+    const criticalAssertions = assertions.filter((item) => item.importance === "CRITICAL");
+    const evidenceGaps = assertions.filter(
+      (item) => item.evidence.length === 0 || item.status === "RESEARCHING"
+    );
+    const nextAction = getDecisionBoardAction(summary, assertions, workspace);
+
+    return (
+      <>
+        <div className="decision-head">
+          <div>
+            <Link className="subtle" href="/">← All decisions</Link>
+            <h1>{workspace.decision.title}</h1>
+            <div className="subtle">
+              {workspace.decision.code} · {workspace.decision.target_market}
+            </div>
+            <p className="board-question">{workspace.decision.question}</p>
+          </div>
+          <span className="badge">{workspace.decision.status}</span>
+        </div>
+
+        <nav className="module-tabs" aria-label="Decision Board modules">
+          <Link className="module-tab active" href={`/decisions/${id}`}>Overview</Link>
+          <Link className="module-tab" href={`/decisions/${id}/market`}>Market</Link>
+          <span className="module-tab disabled" aria-disabled="true">Areas</span>
+          <span className="module-tab disabled" aria-disabled="true">Sites</span>
+          <span className="module-tab disabled" aria-disabled="true">Financial</span>
+          <Link className="module-tab" href={`/decisions/${id}/assertions`}>Assertions</Link>
+          <span className="module-tab disabled" aria-disabled="true">Decision</span>
+        </nav>
+
+        <ThesisCard decisionId={decisionId} initialThesis={workspace.thesis} />
+
+        <section className="board-metrics" aria-label="Decision metrics">
+          <div className="card">
+            <div className="metric-label">Overall Decision Confidence</div>
+            <div className="metric-value">{workspace.decision.confidence}%</div>
+            <p className="subtle">Existing stored decision metric.</p>
+          </div>
+          <div className="card evidence-confidence-card">
+            <div className="metric-label">Evidence Confidence</div>
+            <div className="metric-value">{percent(summary.weighted_evidence_confidence)}</div>
+            <p className="subtle">Importance-weighted assertion confidence.</p>
+          </div>
+          <div className="card research-completeness-card">
+            <div className="metric-label">Research Completeness</div>
+            <div className="metric-value">{percent(summary.research_completeness)}</div>
+            <p className="subtle">Completed active assertions only; confidence is not used.</p>
+          </div>
+          <div className="card">
+            <div className="metric-label">Decision Readiness</div>
+            <div className="metric-value">{workspace.decision.readiness}%</div>
+            <p className="subtle">Existing stored readiness metric.</p>
+          </div>
+        </section>
+
+        <div className="workflow">
+          {workspace.workflow.map((stage) => (
+            <div key={stage.code} className={`stage ${stage.state.toLowerCase()}`}>
+              {stage.label}
+            </div>
+          ))}
+        </div>
+
+        <div className="board-grid">
+          <section className="card">
+            <div className="section-head">
+              <div>
+                <div className="eyebrow">Critical Assertions</div>
+                <h2>Highest-burden questions</h2>
+              </div>
+              <Link className="text-button" href={`/decisions/${id}/assertions`}>View all</Link>
+            </div>
+            {!criticalAssertions.length ? (
+              <p className="evidence-empty-inline">No active critical assertions have been recorded.</p>
+            ) : criticalAssertions.map((assertion) => (
+              <Link className="board-assertion" href={`/decisions/${id}/assertions`} key={assertion.id}>
+                <strong>{assertion.statement}</strong>
+                <div className="assertion-meta">
+                  <span className="badge">{assertion.status}</span>
+                  <span>{assertion.confidence}% confidence</span>
+                  <span>{assertion.evidence.length} evidence</span>
+                  <span>{assertion.burden_of_proof} burden</span>
+                  <span className={`origin-badge origin-${assertion.origin.toLowerCase()}`}>{assertion.origin}</span>
+                </div>
+              </Link>
+            ))}
+          </section>
+
+          <section className="card">
+            <div className="eyebrow">Outstanding Evidence Gaps</div>
+            <h2>Research still required</h2>
+            {!evidenceGaps.length ? (
+              <p className="evidence-empty-inline">No outstanding assertion evidence gaps.</p>
+            ) : evidenceGaps.slice(0, 5).map((assertion) => (
+              <Link className="gap-item" href={`/decisions/${id}/assertions`} key={assertion.id}>
+                <strong>{assertion.statement}</strong>
+                <span>{assertion.evidence.length === 0 ? "No evidence attached" : "Researching"}</span>
+              </Link>
+            ))}
+          </section>
+
+          <section className="card blip-suggestions-card">
+            <div className="section-head">
+              <div>
+                <div className="eyebrow">BLIP Suggestions</div>
+                <h2>{summary.proposed_blip_suggestions} awaiting review</h2>
+              </div>
+              <span className="origin-badge origin-blip">BLIP</span>
+            </div>
+            {!suggestions.length ? (
+              <p className="evidence-empty-inline">No new BLIP suggestions are waiting for review.</p>
+            ) : (
+              <div className="suggestion-previews">
+                {suggestions.slice(0, 3).map((assertion) => (
+                  <p key={assertion.id}>{assertion.statement}</p>
+                ))}
+              </div>
+            )}
+            <Link className="button button-blue" href={`/decisions/${id}/assertions/inbox`}>
+              Review Suggestions
+            </Link>
+          </section>
+
+          <section className="card action-card">
+            <div className="eyebrow">Next Best Action</div>
+            <div className="action-title">{nextAction.title}</div>
+            <p className="subtle">{nextAction.explanation}</p>
+            {nextAction.href && <Link className="button" href={nextAction.href}>Continue</Link>}
+          </section>
+        </div>
+      </>
+    );
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) notFound();
     return (
       <section className="card workspace-error" role="alert">
-        <div className="eyebrow">Decision workspace unavailable</div>
+        <div className="eyebrow">Decision Board unavailable</div>
         <h1>We couldn&apos;t load this decision.</h1>
-        <p className="subtle">
-          {error instanceof Error ? error.message : "Please try again shortly."}
-        </p>
+        <p className="subtle">{error instanceof Error ? error.message : "Please try again."}</p>
         <Link className="button" href="/">Return to dashboard</Link>
       </section>
     );
   }
-
-  return (
-    <>
-      <div className="decision-head">
-        <div>
-          <Link className="subtle" href="/">← All decisions</Link>
-          <h1>{data.decision.title}</h1>
-          <div className="subtle">
-            {data.decision.code} · {data.decision.target_market}
-          </div>
-        </div>
-        <span className="badge">{data.decision.status}</span>
-      </div>
-
-      <div className="module-tabs">
-        <Link className="module-tab active" href={`/decisions/${id}`}>Overview</Link>
-        <Link className="module-tab" href={`/decisions/${id}/evidence`}>Evidence</Link>
-        <Link className="module-tab" href={`/decisions/${id}/market`}>Market</Link>
-        <span className="module-tab disabled">Areas</span>
-        <span className="module-tab disabled">Sites</span>
-        <span className="module-tab disabled">Financial</span>
-        <span className="module-tab disabled">Decision</span>
-      </div>
-
-      <div className="workflow">
-        {data.workflow.map((stage) => (
-          <div key={stage.code} className={`stage ${stage.state.toLowerCase()}`}>
-            {stage.label}
-          </div>
-        ))}
-      </div>
-
-      <div className="command-grid">
-        <div className="stack">
-          <section className="card">
-            <div className="eyebrow">Decision question</div>
-            <div className="decision-question">{data.decision.question}</div>
-          </section>
-          <section className="card action-card">
-            <div className="eyebrow">Next best action</div>
-            {data.next_best_action ? (
-              <>
-                <div className="action-title">{data.next_best_action.title}</div>
-                <div className="subtle">{data.next_best_action.explanation}</div>
-              </>
-            ) : <div className="subtle">No outstanding action.</div>}
-          </section>
-          <section className="card recommendation">
-            <div className="eyebrow">Current recommendation</div>
-            <div className="action-title">{data.recommendation}</div>
-          </section>
-          <section className="card workspace-evidence-card">
-            <div className="eyebrow">Evidence Engine</div>
-            <div className="evidence-card-heading">
-              <div>
-                <div className="metric-label">Evidence Confidence</div>
-                <div className="metric-value">
-                  {evidenceSummary.weighted_evidence_confidence === null
-                    ? "—"
-                    : `${evidenceSummary.weighted_evidence_confidence}%`}
-                </div>
-              </div>
-              <div className="evidence-card-stats">
-                <span><strong>{evidenceSummary.claims_needing_evidence}</strong> need evidence</span>
-                <span><strong>{evidenceSummary.disputed_claims}</strong> disputed</span>
-              </div>
-            </div>
-            <p className="subtle">Evidence Confidence is separate from Overall Decision Confidence.</p>
-            <Link className="button evidence-review-button" href={`/decisions/${id}/evidence`}>
-              Review Evidence
-            </Link>
-          </section>
-        </div>
-
-        <div className="stack">
-          <section className="card">
-            <div className="metric-label">Confidence</div>
-            <div className="score-large">{data.decision.confidence}%</div>
-            <div className="progress"><div style={{ width: `${data.decision.confidence}%` }} /></div>
-            <div className="subtle">{data.confidence_explanation}</div>
-          </section>
-          <section className="card">
-            <div className="metric-label">Decision readiness</div>
-            <div className="score-large">{data.decision.readiness}%</div>
-            <div className="progress"><div style={{ width: `${data.decision.readiness}%` }} /></div>
-            <div className="subtle">{data.readiness_explanation}</div>
-          </section>
-          <section className="card">
-            <div className="eyebrow">Decision blockers</div>
-            {data.blockers.map((blocker) => (
-              <div className="blocker" key={blocker.id}>
-                <div className="blocker-title">{blocker.title}</div>
-                <div className={`severity ${blocker.severity}`}>{blocker.severity}</div>
-              </div>
-            ))}
-          </section>
-        </div>
-      </div>
-    </>
-  );
 }
