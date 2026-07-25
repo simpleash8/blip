@@ -8,6 +8,16 @@ function getApiUrl(): string {
 
 export const API_URL = getApiUrl();
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 export type Decision = {
   id: number;
   code: string;
@@ -88,7 +98,17 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    throw new Error(await response.text());
+    let message = `Request failed with status ${response.status}.`;
+    const text = await response.text();
+
+    try {
+      const payload = JSON.parse(text) as { detail?: string };
+      if (payload.detail) message = payload.detail;
+    } catch {
+      if (text) message = text;
+    }
+
+    throw new ApiError(response.status, message);
   }
   return response.json() as Promise<T>;
 }
