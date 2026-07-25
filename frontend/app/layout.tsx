@@ -1,5 +1,5 @@
 import "./globals.css";
-import Link from "next/link";
+import AppShell from "@/components/app-shell";
 
 export const metadata = {
   title: "BLIP",
@@ -12,25 +12,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        <div className="shell">
-          <aside className="sidebar">
-            <div className="brand"><span className="dot" />BLIP</div>
-            <nav className="nav">
-              <Link className="active" href="/">Dashboard</Link>
-              <Link href="/">Decisions</Link>
-              <Link href="/frameworks">Frameworks</Link>
-              <Link href="/">Reports</Link>
-              <Link href="/">Settings</Link>
-            </nav>
-            <div className="sidebar-foot">
-              Evidence over opinion.<br />
-              MVP v0.1
-            </div>
-          </aside>
-          <main className="main">
-            <div className="container">{children}</div>
-          </main>
-        </div>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

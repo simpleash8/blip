@@ -23,6 +23,8 @@ import {
   updateAssertion,
   updateEvidence
 } from "@/lib/api";
+import ConfirmationDialog from "@/components/confirmation-dialog";
+import { AssertionCard, EmptyState, InlineAlert, MetricCard, SectionHeader, StatusBadge } from "@/components/ui";
 
 const categories: AssertionCategory[] = ["MARKET", "AREA", "SITE", "FINANCIAL", "RISK", "GENERAL"];
 const importances: Importance[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
@@ -70,6 +72,7 @@ export default function AssertionEditor({
   );
   const [selectedEvidenceId, setSelectedEvidenceId] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmingAssertionDelete, setConfirmingAssertionDelete] = useState(false);
   const [confirmingEvidenceId, setConfirmingEvidenceId] = useState<number | null>(null);
@@ -91,6 +94,9 @@ export default function AssertionEditor({
   const selectedEvidence = selectedAssertion?.evidence.find(
     (item) => item.id === selectedEvidenceId
   ) ?? null;
+  const confirmingEvidence = selectedAssertion?.evidence.find(
+    (item) => item.id === confirmingEvidenceId
+  ) ?? null;
 
   async function refresh(preferredAssertionId?: number | null) {
     const [nextAssertions, nextSummary] = await Promise.all([
@@ -109,6 +115,7 @@ export default function AssertionEditor({
   async function run(action: () => Promise<void>) {
     setSaving(true);
     setError("");
+    setSuccess("");
     try {
       await action();
     } catch (caught) {
@@ -148,6 +155,7 @@ export default function AssertionEditor({
         burden_of_proof: form.get("burden_of_proof") as BurdenOfProof
       });
       await refresh(selectedAssertion.id);
+      setSuccess("Assertion changes saved.");
     });
   }
 
@@ -162,6 +170,7 @@ export default function AssertionEditor({
       await refresh(null);
       setSelectedEvidenceId(null);
       setConfirmingAssertionDelete(false);
+      setSuccess("Assertion deleted.");
     });
   }
 
@@ -179,6 +188,7 @@ export default function AssertionEditor({
       });
       await refresh(selectedAssertion.id);
       setEvidenceDraft(emptyEvidence);
+      setSuccess("Evidence attached.");
     });
   }
 
@@ -201,6 +211,7 @@ export default function AssertionEditor({
       });
       await refresh(selectedAssertion?.id);
       setSelectedEvidenceId(null);
+      setSuccess("Evidence changes saved.");
     });
   }
 
@@ -214,41 +225,29 @@ export default function AssertionEditor({
       await refresh(selectedAssertion?.id);
       setSelectedEvidenceId(null);
       setConfirmingEvidenceId(null);
+      setSuccess("Evidence deleted.");
     });
   }
 
   return (
     <>
       <section className="evidence-summary-grid" aria-label="Assertion summary">
-        <div className="card evidence-confidence-card">
-          <div className="metric-label">Evidence Confidence</div>
-          <div className="metric-value">
-            {summary.weighted_evidence_confidence === null
-              ? "—"
-              : `${summary.weighted_evidence_confidence}%`}
-          </div>
-          <div className="subtle">Importance-weighted assertion confidence, separate from Overall Decision Confidence.</div>
-        </div>
-        <div className="card"><div className="metric-label">Research Completeness</div><div className="metric-value">{summary.research_completeness === null ? "—" : `${summary.research_completeness}%`}</div></div>
-        <div className="card"><div className="metric-label">Total Active Assertions</div><div className="metric-value">{summary.total_active_assertions}</div></div>
-        <div className="card"><div className="metric-label">Assertions With Evidence</div><div className="metric-value">{summary.assertions_with_evidence}</div></div>
-        <div className="card"><div className="metric-label">Assertions Needing Evidence</div><div className="metric-value">{summary.assertions_needing_evidence}</div></div>
-        <div className="card"><div className="metric-label">Disputed Assertions</div><div className="metric-value">{summary.disputed_assertions}</div></div>
+        <MetricCard label="Research Completeness" value={summary.research_completeness === null ? null : `${summary.research_completeness}%`} progress={summary.research_completeness} semantic="warning" description="Active assertions in a completed research state." explanation="Completed active assertions divided by all active assertions, excluding proposed, rejected, Not Applicable and archived assertions." />
+        <MetricCard label="Evidence Confidence" value={summary.weighted_evidence_confidence === null ? null : `${summary.weighted_evidence_confidence}%`} semantic="positive" description="Importance-weighted confidence across active assertions." explanation="Importance-weighted average of active assertion confidence values." />
+        <MetricCard label="Active Assertions" value={summary.total_active_assertions} description="All active matters currently being tested." />
+        <MetricCard label="Assertions Needing Evidence" value={summary.assertions_needing_evidence} semantic="warning" description="Active assertions with no evidence or still in Researching." />
+        <MetricCard label="Disputed Assertions" value={summary.disputed_assertions} semantic="contradiction" description="Assertions whose research judgement is disputed." />
+        <MetricCard label="Assertions With Evidence" value={summary.assertions_with_evidence} semantic="positive" description="Active assertions with at least one evidence item." />
       </section>
 
       <ErrorMessage message={error} />
+      {success && <InlineAlert type="success">{success}</InlineAlert>}
 
       <div className="evidence-layout">
         <section>
-          <div className="section-head">
-            <div>
-              <div className="eyebrow">Assertions</div>
-              <h2>Decision assertions</h2>
-            </div>
-            <button className="button" type="button" onClick={() => setShowAssertionForm(!showAssertionForm)}>
+          <SectionHeader label="Research structure" title="Decision assertions" description="Select an assertion to review its judgement and evidence." action={<button className="button button-secondary" type="button" onClick={() => setShowAssertionForm(!showAssertionForm)}>
               {showAssertionForm ? "Cancel" : "Add assertion"}
-            </button>
-          </div>
+            </button>} />
 
           {showAssertionForm && (
             <form className="card evidence-form" onSubmit={submitAssertion}>
@@ -292,43 +291,10 @@ export default function AssertionEditor({
           )}
 
           {!assertions.length ? (
-            <div className="card evidence-empty">
-              <strong>No active assertions have been recorded for this decision.</strong>
-              <span>Add an assertion or review BLIP suggestions to begin testing the thesis.</span>
-            </div>
+            <EmptyState title="No active assertions have been recorded." explanation="Add an assertion or review BLIP suggestions to begin testing the thesis." />
           ) : (
             <div className="assertion-list">
-              {assertions.map((assertion) => {
-                const supports = assertion.evidence.filter((item) => item.position === "SUPPORTS").length;
-                const contradicts = assertion.evidence.filter((item) => item.position === "CONTRADICTS").length;
-                return (
-                  <button
-                    type="button"
-                    key={assertion.id}
-                    className={`card assertion-card ${assertion.id === selectedAssertionId ? "selected" : ""}`}
-                    onClick={() => { setSelectedAssertionId(assertion.id); setSelectedEvidenceId(null); }}
-                  >
-                    <div className="assertion-card-head">
-                      <span className="badge">{formatLabel(assertion.status)}</span>
-                      <span className="assertion-confidence">{assertion.confidence}% confidence</span>
-                    </div>
-                    <strong>{assertion.statement}</strong>
-                    <div className="assertion-meta">
-                      <span>{formatLabel(assertion.category)}</span>
-                      <span>{formatLabel(assertion.importance)} importance</span>
-                      <span>{formatLabel(assertion.burden_of_proof)} burden</span>
-                      <span className={`origin-badge origin-${assertion.origin.toLowerCase()}`}>{formatLabel(assertion.origin)}</span>
-                      {assertion.framework_name && <span>{assertion.framework_name}</span>}
-                      {assertion.framework_domain && <span>{assertion.framework_domain}</span>}
-                      {assertion.framework_required !== null && <span>{assertion.framework_required ? "Required" : "Optional"}</span>}
-                      {assertion.origin === "FRAMEWORK" && <span>{formatLabel(assertion.applicability)}</span>}
-                      <span>{assertion.evidence.length} evidence</span>
-                      <span className="supports-text">{supports} supporting</span>
-                      <span className="contradicts-text">{contradicts} contradicting</span>
-                    </div>
-                  </button>
-                );
-              })}
+              {assertions.map((assertion) => <AssertionCard key={assertion.id} assertion={assertion} selected={assertion.id === selectedAssertionId} onSelect={() => { setSelectedAssertionId(assertion.id); setSelectedEvidenceId(null); }} />)}
             </div>
           )}
         </section>
@@ -339,12 +305,7 @@ export default function AssertionEditor({
               <section className="card assertion-detail">
                 <div className="eyebrow">Assertion detail</div>
                 <h2>{selectedAssertion.statement}</h2>
-                <div className="assertion-meta">
-                  <span>{formatLabel(selectedAssertion.category)}</span>
-                  <span>{formatLabel(selectedAssertion.status)}</span>
-                  <span className={`origin-badge origin-${selectedAssertion.origin.toLowerCase()}`}>{formatLabel(selectedAssertion.origin)}</span>
-                  <span>{formatLabel(selectedAssertion.burden_of_proof)} burden of proof</span>
-                </div>
+                <div className="assertion-badges"><StatusBadge value={selectedAssertion.status} /><StatusBadge value={selectedAssertion.origin} kind="origin" /><StatusBadge value={selectedAssertion.importance} kind="importance" /><StatusBadge value={selectedAssertion.burden_of_proof} kind="burden" /></div>
                 {selectedAssertion.reason && (
                   <p className="assertion-reason">{selectedAssertion.reason}</p>
                 )}
@@ -363,12 +324,14 @@ export default function AssertionEditor({
                   <label className="field">
                     <span>Confidence</span>
                     <input name="confidence" type="number" min="0" max="100" defaultValue={selectedAssertion.confidence} required />
+                    <small>Current judgement based on available evidence.</small>
                   </label>
                   <label className="field">
                     <span>Importance</span>
                     <select name="importance" defaultValue={selectedAssertion.importance}>
                       {importances.map((value) => <option key={value}>{value}</option>)}
                     </select>
+                    <small>How much this assertion matters to the decision.</small>
                   </label>
                   <label className="field">
                     <span>Status</span>
@@ -381,16 +344,12 @@ export default function AssertionEditor({
                     <select name="burden_of_proof" defaultValue={selectedAssertion.burden_of_proof}>
                       {burdens.map((value) => <option key={value}>{value}</option>)}
                     </select>
+                    <small>How much evidence is required before it should be accepted.</small>
                   </label>
                   <div className="form-actions">
-                    <button className="button" disabled={saving}>Save assertion</button>
+                    <button className="button button-primary" disabled={saving}>Save Assertion</button>
                     {selectedAssertion.origin !== "FRAMEWORK" && (
-                      <>
-                        <button className="text-button danger-text" type="button" onClick={removeAssertion}>
-                          {confirmingAssertionDelete ? "Confirm delete assertion" : "Delete"}
-                        </button>
-                        {confirmingAssertionDelete && <button className="text-button" type="button" onClick={() => setConfirmingAssertionDelete(false)}>Cancel</button>}
-                      </>
+                      <button className="text-button danger-text" type="button" onClick={() => setConfirmingAssertionDelete(true)}>Delete Assertion</button>
                     )}
                   </div>
                 </form>
@@ -399,15 +358,12 @@ export default function AssertionEditor({
               <section className="card">
                 <div className="eyebrow">Attached evidence</div>
                 {!selectedAssertion.evidence.length ? (
-                  <p className="evidence-empty-inline">This assertion has not yet been supported by evidence.</p>
+                  <EmptyState compact title="This assertion has not yet been tested with evidence." explanation="Add supporting, contradicting or neutral evidence to explain why the assertion deserves its current confidence." />
                 ) : (
                   <div className="evidence-list">
                     {selectedAssertion.evidence.map((item) => (
                       <article key={item.id} className={`evidence-item position-${item.position.toLowerCase()}`}>
-                        <div className="assertion-card-head">
-                          <span className={`position-badge ${item.position.toLowerCase()}`}>{formatLabel(item.position)}</span>
-                          <span className="subtle">{formatLabel(item.quality)} quality</span>
-                        </div>
+                        <div className="assertion-card-head"><StatusBadge value={item.position} kind="position" /><StatusBadge value={item.quality} kind="quality" /></div>
                         <strong>{item.title}</strong>
                         <div className="evidence-source">
                           {item.source_url ? (
@@ -418,10 +374,7 @@ export default function AssertionEditor({
                         {item.notes && <p>{item.notes}</p>}
                         <div className="evidence-actions">
                           <button className="text-button" type="button" onClick={() => setSelectedEvidenceId(item.id)}>Edit</button>
-                          <button className="text-button danger-text" type="button" onClick={() => removeEvidence(item)}>
-                            {confirmingEvidenceId === item.id ? "Confirm delete evidence" : "Delete"}
-                          </button>
-                          {confirmingEvidenceId === item.id && <button className="text-button" type="button" onClick={() => setConfirmingEvidenceId(null)}>Cancel</button>}
+                          <button className="text-button danger-text" type="button" onClick={() => setConfirmingEvidenceId(item.id)}>Delete</button>
                         </div>
                       </article>
                     ))}
@@ -451,6 +404,26 @@ export default function AssertionEditor({
           )}
         </aside>
       </div>
+      <ConfirmationDialog
+        open={confirmingAssertionDelete}
+        title="Delete this assertion?"
+        description="The assertion and all attached evidence will be permanently removed. This action cannot be undone."
+        confirmLabel="Delete Assertion"
+        destructive
+        busy={saving}
+        onCancel={() => setConfirmingAssertionDelete(false)}
+        onConfirm={removeAssertion}
+      />
+      <ConfirmationDialog
+        open={confirmingEvidence !== null}
+        title="Delete this evidence?"
+        description={`“${confirmingEvidence?.title ?? "This evidence"}” will be permanently removed from the assertion.`}
+        confirmLabel="Delete Evidence"
+        destructive
+        busy={saving}
+        onCancel={() => setConfirmingEvidenceId(null)}
+        onConfirm={() => { if (confirmingEvidence) removeEvidence(confirmingEvidence); }}
+      />
     </>
   );
 }

@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { Thesis, saveThesis } from "@/lib/api";
+import { EmptyState, InlineAlert, SectionHeader } from "@/components/ui";
 
 export default function ThesisCard({
   decisionId,
@@ -14,12 +15,14 @@ export default function ThesisCard({
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [success, setSuccess] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setSaving(true);
     setError("");
+    setSuccess("");
     try {
       const updated = await saveThesis(decisionId, {
         statement: String(form.get("statement") ?? ""),
@@ -27,6 +30,7 @@ export default function ThesisCard({
       });
       setThesis(updated);
       setEditing(false);
+      setSuccess("Decision thesis saved.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The thesis could not be saved.");
     } finally {
@@ -36,14 +40,12 @@ export default function ThesisCard({
 
   return (
     <section className="card thesis-card">
-      <div className="section-head">
-        <div className="eyebrow">Decision Thesis</div>
-        {!editing && (
+      <SectionHeader label="What are we trying to prove?" title="Decision Thesis" description="The proposition this decision’s assertions and evidence must test." action={!editing && (
           <button className="text-button" type="button" onClick={() => setEditing(true)}>
             {thesis ? "Edit Thesis" : "Add Thesis"}
           </button>
-        )}
-      </div>
+        )} />
+      {success && <InlineAlert type="success">{success}</InlineAlert>}
       {editing ? (
         <form className="thesis-form" onSubmit={submit}>
           <label className="field">
@@ -66,10 +68,7 @@ export default function ThesisCard({
           {thesis.objective && <p className="thesis-objective"><strong>Objective:</strong> {thesis.objective}</p>}
         </>
       ) : (
-        <div className="evidence-empty">
-          <strong>No decision thesis has been recorded yet.</strong>
-          <span>Add a thesis to define what this decision is trying to prove.</span>
-        </div>
+        <EmptyState compact title="No decision thesis has been recorded yet." explanation="Add a thesis to define what this decision is trying to prove." />
       )}
     </section>
   );

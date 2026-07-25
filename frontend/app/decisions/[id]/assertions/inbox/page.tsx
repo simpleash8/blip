@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ApiError, getAssertionInbox, getDecisionWorkspace } from "@/lib/api";
 import AssertionInbox from "./assertion-inbox";
+import { ErrorState, PageHeader, StatusBadge } from "@/components/ui";
 
 export default async function AssertionInboxPage({
   params
@@ -19,27 +19,14 @@ export default async function AssertionInboxPage({
     ]);
     return (
       <>
-        <div className="decision-head">
-          <div>
-            <Link className="subtle" href={`/decisions/${id}/assertions`}>← Assertions</Link>
-            <h1>Assertion Inbox</h1>
-            <p className="subtle">
-              Review provisional matters BLIP suggests investigating for {workspace.decision.title}.
-            </p>
-          </div>
-          <span className="badge">BLIP Suggestions</span>
-        </div>
+        <PageHeader eyebrow="What is BLIP suggesting we investigate?" title="Assertion Inbox" subtitle={`BLIP has identified additional matters that may influence ${workspace.decision.title}. These are suggestions to investigate, not established facts.`} backHref={`/decisions/${id}/assertions`} backLabel="Assertions" status={<StatusBadge value="BLIP Suggestions" kind="origin" />} />
         <AssertionInbox initialSuggestions={suggestions} />
       </>
     );
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) notFound();
     return (
-      <section className="card workspace-error" role="alert">
-        <div className="eyebrow">Assertion inbox unavailable</div>
-        <h1>We couldn&apos;t load BLIP Suggestions.</h1>
-        <p className="subtle">{error instanceof Error ? error.message : "Please try again."}</p>
-      </section>
+      <ErrorState title="We couldn’t load BLIP Suggestions." message={error instanceof Error ? error.message : "Please try again."} backHref={`/decisions/${id}/assertions`} backLabel="Return to Assertions" />
     );
   }
 }

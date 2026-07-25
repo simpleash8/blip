@@ -11,6 +11,8 @@ import {
   applyFramework,
   updateApplicability
 } from "@/lib/api";
+import ConfirmationDialog from "@/components/confirmation-dialog";
+import { AssertionCard, DomainProgressCard, EmptyState, InlineAlert, MetricCard, SectionHeader, StatusBadge } from "@/components/ui";
 
 export default function FrameworkClient({
   decisionId,
@@ -72,7 +74,7 @@ export default function FrameworkClient({
   }
 
   if (!application) {
-    if (!candidate) return <section className="card"><p>No active frameworks are available.</p></section>;
+    if (!candidate) return <EmptyState title="No active frameworks are available." explanation="Return to the Framework Library when a methodology becomes active." />;
     const domains = candidate.domain_count ?? 0;
     const assertionsCount = candidate.assertion_count ?? 0;
     return (
@@ -119,29 +121,28 @@ export default function FrameworkClient({
   return (
     <>
       <section className="card">
-        <div className="section-head">
-          <div><div className="eyebrow">Applied framework</div><h2>{application.framework.name}</h2></div>
-          <span className="badge">v{application.framework_version} · {application.status}</span>
+        <SectionHeader label="Applied framework" title={application.framework.name} description={`Version ${application.framework_version} · ${application.status}`} action={<StatusBadge value={application.status} kind="framework" />} />
+        <div className="framework-metric-grid">
+          <MetricCard label="Framework Progress" value={progress.framework_progress === null ? null : `${progress.framework_progress}%`} progress={progress.framework_progress} semantic="framework" description="Completion of active assertions from this methodology." explanation="Completed active framework assertions divided by all active framework assertions." />
+          <MetricCard label="Required Assertions" value={`${progress.required_assertions_completed}/${progress.required_assertions}`} description="Required active assertions that have reached a completed state." />
+          <MetricCard label="Active Assertions" value={progress.active_framework_assertions} description="Framework assertions currently included in research." />
+          <MetricCard label="Without Evidence" value={progress.assertions_without_evidence} semantic="warning" description="Active framework assertions that have not yet been tested with evidence." />
+          <MetricCard label="Applicability Exclusions" value={progress.not_applicable_assertions + progress.archived_assertions} description={`${progress.not_applicable_assertions} Not Applicable · ${progress.archived_assertions} Archived`} />
         </div>
-        <div className="framework-progress-summary">
-          <div><strong>{progress.framework_progress ?? "—"}%</strong><span>Framework Progress</span></div>
-          <div><strong>{progress.required_assertions_completed}/{progress.required_assertions}</strong><span>Required complete</span></div>
-          <div><strong>{progress.assertions_without_evidence}</strong><span>Without evidence</span></div>
-        </div>
-        <div className="domain-progress-list">
-          {progress.progress_by_domain.map((domain) => (
-            <div key={domain.code}><span>{domain.name}</span><progress max="100" value={domain.percentage ?? 0} /><strong>{domain.percentage ?? "—"}%</strong></div>
-          ))}
-        </div>
+        <SectionHeader label="Progress by domain" title="Methodology coverage" description="Each domain remains visible so gaps are not hidden by overall progress." />
+        <div className="domain-progress-grid">{progress.progress_by_domain.map((domain) => {
+          const attention = assertions.find((item) => item.framework_domain === domain.name && item.applicability === "ACTIVE" && item.evidence.length === 0);
+          return <DomainProgressCard key={domain.code} name={domain.name} value={domain.percentage} completed={domain.completed} total={domain.total_active} attention={attention?.statement} href={`/decisions/${decisionId}/assertions#${domain.code.toLowerCase()}`} />;
+        })}</div>
       </section>
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && <InlineAlert type="error">{error}</InlineAlert>}
       {groups.map(({ domain, assertions: domainAssertions }) => (
         <section className="card framework-domain-card" key={domain.id}>
           <div className="eyebrow">{domain.code}</div><h2>{domain.name}</h2>
           <div className="framework-instance-list">
             {domainAssertions.map((assertion) => (
               <article key={assertion.id} className={assertion.applicability !== "ACTIVE" ? "muted-instance" : ""}>
-                <strong>{assertion.statement}</strong>
+                <AssertionCard compact assertion={assertion} href={`/decisions/${decisionId}/assertions#assertion-${assertion.id}`} />
                 <p className="subtle">{assertion.framework_rationale}</p>
                 <div className="assertion-meta">
                   <span className="origin-badge origin-framework">Framework</span>
@@ -151,12 +152,6 @@ export default function FrameworkClient({
                   <span>{assertion.applicability.replace("_", " ")}</span>
                   <span>{assertion.status}</span>
                 </div>
-                {reasonFor === assertion.id && (
-                  <div className="applicability-reason">
-                    <input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Why is this required assertion not applicable?" />
-                    <button className="button" disabled={!reason.trim() || busy} onClick={() => change(assertion, "NOT_APPLICABLE")}>Confirm</button>
-                  </div>
-                )}
                 <div className="form-actions">
                   <button className="text-button" disabled={busy || assertion.applicability === "ACTIVE"} onClick={() => change(assertion, "ACTIVE")}>Active</button>
                   <button className="text-button" disabled={busy || assertion.applicability === "NOT_APPLICABLE"} onClick={() => change(assertion, "NOT_APPLICABLE")}>Not Applicable</button>
@@ -167,6 +162,21 @@ export default function FrameworkClient({
           </div>
         </section>
       ))}
+      <ConfirmationDialog
+        open={reasonFor !== null}
+        title="Mark required assertion Not Applicable?"
+        description="This removes the assertion from active Framework Progress and Research Completeness. Record why it does not apply to this decision."
+        confirmLabel="Mark Not Applicable"
+        busy={busy}
+        confirmDisabled={!reason.trim()}
+        onCancel={() => { setReasonFor(null); setReason(""); }}
+        onConfirm={() => {
+          const target = assertions.find((item) => item.id === reasonFor);
+          if (target) change(target, "NOT_APPLICABLE");
+        }}
+      >
+        <label className="field"><span>Reason</span><textarea value={reason} onChange={(event) => setReason(event.target.value)} required /></label>
+      </ConfirmationDialog>
     </>
   );
 }

@@ -2,6 +2,10 @@
 
 The second runnable vertical slice of BLIP.
 
+## Product experience
+
+Interface principles, metric semantics, shared components, interaction rules, and guidance for future modules are documented in [docs/BLIP_PRODUCT_EXPERIENCE.md](docs/BLIP_PRODUCT_EXPERIENCE.md).
+
 ## New in v0.2
 
 - Market Intelligence module

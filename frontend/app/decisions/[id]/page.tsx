@@ -11,10 +11,11 @@ import {
 } from "@/lib/api";
 import { getDecisionBoardAction } from "@/lib/decision-board";
 import ThesisCard from "./thesis-card";
-
-function percent(value: number | null) {
-  return value === null ? "—" : `${value}%`;
-}
+import DecisionNavigation from "@/components/decision-navigation";
+import {
+  AssertionCard, DomainProgressCard, EmptyState, ErrorState, MetricCard,
+  PageHeader, SectionHeader, StatusBadge
+} from "@/components/ui";
 
 export default async function DecisionPage({
   params
@@ -45,112 +46,55 @@ export default async function DecisionPage({
 
     return (
       <>
-        <div className="decision-head">
-          <div>
-            <Link className="subtle" href="/">← All decisions</Link>
-            <h1>{workspace.decision.title}</h1>
-            <div className="subtle">
-              {workspace.decision.code} · {workspace.decision.target_market}
-            </div>
-            <p className="board-question">{workspace.decision.question}</p>
-          </div>
-          <span className="badge">{workspace.decision.status}</span>
-        </div>
-
-        <nav className="module-tabs" aria-label="Decision Board modules">
-          <Link className="module-tab active" href={`/decisions/${id}`}>Overview</Link>
-          <Link className="module-tab" href={`/decisions/${id}/framework`}>Framework</Link>
-          <Link className="module-tab" href={`/decisions/${id}/market`}>Market</Link>
-          <span className="module-tab disabled" aria-disabled="true">Areas</span>
-          <span className="module-tab disabled" aria-disabled="true">Sites</span>
-          <span className="module-tab disabled" aria-disabled="true">Financial</span>
-          <Link className="module-tab" href={`/decisions/${id}/assertions`}>Assertions</Link>
-          <span className="module-tab disabled" aria-disabled="true">Decision</span>
-        </nav>
+        <PageHeader eyebrow={`${workspace.decision.code} · ${workspace.decision.target_market}`} title={workspace.decision.title} subtitle={<><strong className="decision-question-label">Decision question</strong><span className="board-question">{workspace.decision.question}</span></>} backHref="/" backLabel="All decisions" status={<StatusBadge value={workspace.decision.status} />} />
+        <DecisionNavigation decisionId={decisionId} current="overview" />
 
         <ThesisCard decisionId={decisionId} initialThesis={workspace.thesis} />
 
-        <section className="card decision-framework-card">
+        <section className="board-metrics" aria-label="Decision metrics">
+          <MetricCard label="Overall Decision Confidence" value={`${workspace.decision.confidence}%`} progress={workspace.decision.confidence} description="The decision’s existing overall confidence measure." />
+          <MetricCard label="Evidence Confidence" value={summary.weighted_evidence_confidence === null ? null : `${summary.weighted_evidence_confidence}%`} description="Importance-weighted confidence across active assertions." explanation="Importance-weighted average of active assertion confidence values." semantic="positive" />
+          <MetricCard label="Research Completeness" value={summary.research_completeness === null ? null : `${summary.research_completeness}%`} progress={summary.research_completeness} description="Active assertions that have reached a completed research state." explanation="Completed active assertions divided by all active assertions, excluding proposed, rejected, Not Applicable and archived assertions." semantic="warning" />
+          <MetricCard label="Decision Readiness" value={`${workspace.decision.readiness}%`} progress={workspace.decision.readiness} description="The existing measure of whether the decision is ready to progress." />
+        </section>
+
+        <section aria-label="Decision workflow"><SectionHeader label="Decision workflow" title="Current stage and path to outcome" description="Stage completion reflects the decision’s stored current stage." /><div className="workflow">
+          {workspace.workflow.map((stage) => (
+            <div key={stage.code} className={`stage ${stage.state.toLowerCase()}`}>
+              <span className="stage-marker" aria-hidden="true">{stage.state === "COMPLETE" ? "✓" : stage.state === "CURRENT" ? "●" : "○"}</span>{stage.label}<small>{stage.state.toLowerCase()}</small>
+            </div>
+          ))}
+        </div></section>
+
+        <section className="card decision-framework-card board-framework-section">
           {!appliedFramework ? (
-            <>
-              <div className="eyebrow">Decision Framework</div>
-              <h2>No decision framework has been applied.</h2>
-              <p className="subtle">Apply a framework to define the minimum research standard for this decision.</p>
-              <Link className="button button-blue" href={`/decisions/${id}/framework`}>Choose Framework</Link>
-            </>
+            <EmptyState compact title="No decision framework has been applied." explanation="Apply a framework to define the minimum research standard for this decision." primaryAction={<Link className="button button-primary" href={`/decisions/${id}/framework`}>Choose Framework</Link>} />
           ) : (
             <>
               <div className="section-head">
                 <div><div className="eyebrow">Decision Framework</div><h2>{appliedFramework.framework.name}</h2><p className="subtle">Version {appliedFramework.framework_version} · {appliedFramework.status}</p></div>
-                <Link className="button" href={`/decisions/${id}/framework`}>Review Framework</Link>
+                <Link className="button button-secondary" href={`/decisions/${id}/framework`}>Review Framework</Link>
               </div>
               <div className="framework-progress-summary">
                 <div><strong>{frameworkProgress.framework_progress ?? "—"}%</strong><span>Framework Progress</span></div>
                 <div><strong>{frameworkProgress.required_assertions_completed}/{frameworkProgress.required_assertions}</strong><span>Required complete</span></div>
                 <div><strong>{weakestDomain?.name ?? "—"}</strong><span>Current weakest domain</span></div>
               </div>
-              <div className="domain-progress-list">
-                {frameworkProgress.progress_by_domain.map((domain) => (
-                  <div key={domain.code}><span>{domain.name}</span><progress max="100" value={domain.percentage ?? 0} /><strong>{domain.percentage ?? "—"}%</strong></div>
-                ))}
-              </div>
+              <div className="domain-progress-grid">{frameworkProgress.progress_by_domain.map((domain) => <DomainProgressCard key={domain.code} name={domain.name} value={domain.percentage} completed={domain.completed} total={domain.total_active} href={`/decisions/${id}/assertions#${domain.code.toLowerCase()}`} />)}</div>
             </>
           )}
         </section>
 
-        <section className="board-metrics" aria-label="Decision metrics">
-          <div className="card">
-            <div className="metric-label">Overall Decision Confidence</div>
-            <div className="metric-value">{workspace.decision.confidence}%</div>
-            <p className="subtle">Existing stored decision metric.</p>
-          </div>
-          <div className="card evidence-confidence-card">
-            <div className="metric-label">Evidence Confidence</div>
-            <div className="metric-value">{percent(summary.weighted_evidence_confidence)}</div>
-            <p className="subtle">Importance-weighted assertion confidence.</p>
-          </div>
-          <div className="card research-completeness-card">
-            <div className="metric-label">Research Completeness</div>
-            <div className="metric-value">{percent(summary.research_completeness)}</div>
-            <p className="subtle">Completed active assertions only; confidence is not used.</p>
-          </div>
-          <div className="card">
-            <div className="metric-label">Decision Readiness</div>
-            <div className="metric-value">{workspace.decision.readiness}%</div>
-            <p className="subtle">Existing stored readiness metric.</p>
-          </div>
-        </section>
-
-        <div className="workflow">
-          {workspace.workflow.map((stage) => (
-            <div key={stage.code} className={`stage ${stage.state.toLowerCase()}`}>
-              {stage.label}
-            </div>
-          ))}
-        </div>
-
         <div className="board-grid">
           <section className="card">
             <div className="section-head">
-              <div>
-                <div className="eyebrow">Critical Assertions</div>
-                <h2>Highest-burden questions</h2>
-              </div>
+              <div><div className="eyebrow">Critical Assertions</div><h2>Highest-impact matters to prove</h2></div>
               <Link className="text-button" href={`/decisions/${id}/assertions`}>View all</Link>
             </div>
             {!criticalAssertions.length ? (
-              <p className="evidence-empty-inline">No active critical assertions have been recorded.</p>
+              <EmptyState compact title="No active critical assertions." explanation="Critical matters will appear here when they are recorded." />
             ) : criticalAssertions.map((assertion) => (
-              <Link className="board-assertion" href={`/decisions/${id}/assertions`} key={assertion.id}>
-                <strong>{assertion.statement}</strong>
-                <div className="assertion-meta">
-                  <span className="badge">{assertion.status}</span>
-                  <span>{assertion.confidence}% confidence</span>
-                  <span>{assertion.evidence.length} evidence</span>
-                  <span>{assertion.burden_of_proof} burden</span>
-                  <span className={`origin-badge origin-${assertion.origin.toLowerCase()}`}>{assertion.origin}</span>
-                </div>
-              </Link>
+              <AssertionCard compact assertion={assertion} href={`/decisions/${id}/assertions#assertion-${assertion.id}`} key={assertion.id} />
             ))}
           </section>
 
@@ -158,12 +102,9 @@ export default async function DecisionPage({
             <div className="eyebrow">Outstanding Evidence Gaps</div>
             <h2>Research still required</h2>
             {!evidenceGaps.length ? (
-              <p className="evidence-empty-inline">No outstanding assertion evidence gaps.</p>
+              <EmptyState compact title="No outstanding evidence gaps." explanation="All active assertions currently have evidence and are beyond Researching." />
             ) : evidenceGaps.slice(0, 5).map((assertion) => (
-              <Link className="gap-item" href={`/decisions/${id}/assertions`} key={assertion.id}>
-                <strong>{assertion.statement}</strong>
-                <span>{assertion.evidence.length === 0 ? "No evidence attached" : "Researching"}</span>
-              </Link>
+              <AssertionCard compact assertion={assertion} href={`/decisions/${id}/assertions#assertion-${assertion.id}`} key={assertion.id} />
             ))}
           </section>
 
@@ -171,14 +112,15 @@ export default async function DecisionPage({
             <div className="section-head">
               <div>
                 <div className="eyebrow">BLIP Suggestions</div>
-                <h2>{summary.proposed_blip_suggestions} awaiting review</h2>
+                <h2>Suggested matters to investigate</h2>
               </div>
               <span className="origin-badge origin-blip">BLIP</span>
             </div>
             {!suggestions.length ? (
-              <p className="evidence-empty-inline">No new BLIP suggestions are waiting for review.</p>
+              <EmptyState compact title="No new BLIP suggestions." explanation="No provisional suggestions are waiting for review." />
             ) : (
               <div className="suggestion-previews">
+                <p>BLIP has identified {summary.proposed_blip_suggestions} additional assertion{summary.proposed_blip_suggestions === 1 ? "" : "s"} that may materially influence this decision.</p>
                 {suggestions.slice(0, 3).map((assertion) => (
                   <p key={assertion.id}>{assertion.statement}</p>
                 ))}
@@ -201,12 +143,7 @@ export default async function DecisionPage({
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) notFound();
     return (
-      <section className="card workspace-error" role="alert">
-        <div className="eyebrow">Decision Board unavailable</div>
-        <h1>We couldn&apos;t load this decision.</h1>
-        <p className="subtle">{error instanceof Error ? error.message : "Please try again."}</p>
-        <Link className="button" href="/">Return to dashboard</Link>
-      </section>
+      <ErrorState title="We couldn’t load this decision." message={error instanceof Error ? error.message : "Please try again."} backHref="/" backLabel="Return to dashboard" />
     );
   }
 }

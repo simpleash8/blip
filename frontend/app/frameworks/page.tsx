@@ -1,28 +1,20 @@
 import Link from "next/link";
 import { getFrameworks } from "@/lib/api";
+import { EmptyState, PageHeader, StatusBadge } from "@/components/ui";
 
 export default async function FrameworkLibraryPage() {
   const frameworks = await getFrameworks();
   return (
     <>
-      <div className="topbar">
-        <div>
-          <div className="eyebrow">Reusable decision methodologies</div>
-          <h1>Framework Library</h1>
-          <p className="subtle">Choose the minimum research standard for a disciplined capital decision.</p>
-        </div>
-      </div>
+      <PageHeader eyebrow="Which methodology should guide this decision?" title="Framework Library" subtitle="Reusable research standards define what a disciplined decision-maker must investigate before committing capital." />
       {!frameworks.length ? (
-        <section className="card workspace-error">
-          <h2>No frameworks are available.</h2>
-          <p className="subtle">Active decision methodologies will appear here.</p>
-        </section>
+        <EmptyState title="No frameworks are available." explanation="Active decision methodologies will appear here when they are ready for use." />
       ) : (
         <div className="framework-library-grid">
           {frameworks.map((framework) => (
             <article className="card framework-library-card" key={framework.id}>
               <div className="section-head">
-                <span className="badge">{framework.status}</span>
+                <StatusBadge value={framework.status} kind="framework" />
                 <span className="subtle">v{framework.version}</span>
               </div>
               <h2>{framework.name}</h2>

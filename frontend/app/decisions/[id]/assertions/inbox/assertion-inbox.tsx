@@ -10,6 +10,8 @@ import {
   rejectAssertion,
   updateAssertion
 } from "@/lib/api";
+import ConfirmationDialog from "@/components/confirmation-dialog";
+import { EmptyState, InlineAlert, StatusBadge } from "@/components/ui";
 
 const categories: AssertionCategory[] = ["MARKET", "AREA", "SITE", "FINANCIAL", "RISK", "GENERAL"];
 const importances: Importance[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
@@ -28,10 +30,13 @@ export default function AssertionInbox({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [savingId, setSavingId] = useState<number | null>(null);
+  const [rejectingId, setRejectingId] = useState<number | null>(null);
+  const [success, setSuccess] = useState("");
 
   async function run(id: number, action: () => Promise<void>) {
     setSavingId(id);
     setError("");
+    setSuccess("");
     try {
       await action();
     } catch (caught) {
@@ -54,6 +59,7 @@ export default function AssertionInbox({
       });
       setSuggestions((current) => current.map((item) => item.id === updated.id ? updated : item));
       setEditingId(null);
+      setSuccess("Suggestion changes saved.");
     });
   }
 
@@ -61,6 +67,7 @@ export default function AssertionInbox({
     run(id, async () => {
       await acceptAssertion(id);
       setSuggestions((current) => current.filter((item) => item.id !== id));
+      setSuccess("Suggestion accepted and moved into active Assertions.");
     });
   }
 
@@ -68,24 +75,25 @@ export default function AssertionInbox({
     run(id, async () => {
       await rejectAssertion(id);
       setSuggestions((current) => current.filter((item) => item.id !== id));
+      setRejectingId(null);
+      setSuccess("Suggestion rejected. The record was preserved outside the inbox.");
     });
   }
 
   return (
     <section className="inbox-shell">
       {error && <div className="form-error" role="alert">{error}</div>}
+      {success && <InlineAlert type="success">{success}</InlineAlert>}
       {!suggestions.length ? (
-        <div className="card evidence-empty inbox-empty">
-          <strong>No new BLIP suggestions are waiting for review.</strong>
-        </div>
+        <EmptyState title="No new BLIP suggestions are waiting for review." explanation="Accepted suggestions appear in active Assertions; rejected suggestions remain preserved outside the inbox." />
       ) : (
         <div className="inbox-list">
           {suggestions.map((assertion) => (
             <article className="card suggestion-card" key={assertion.id}>
               <div className="suggestion-head">
                 <div className="assertion-meta">
-                  <span className="origin-badge origin-blip">BLIP</span>
-                  <span className="badge provisional">Proposed</span>
+                  <StatusBadge value="BLIP" kind="origin" />
+                  <StatusBadge value="PROPOSED" />
                   <span>{label(assertion.category)}</span>
                   <span>{label(assertion.importance)} importance</span>
                   <span>{label(assertion.burden_of_proof)} burden of proof</span>
@@ -117,7 +125,7 @@ export default function AssertionInbox({
                   <div className="suggestion-actions">
                     <button className="button button-blue" disabled={savingId === assertion.id} onClick={() => accept(assertion.id)}>Accept</button>
                     <button className="button secondary-button" disabled={savingId === assertion.id} onClick={() => setEditingId(assertion.id)}>Edit</button>
-                    <button className="text-button danger-text" disabled={savingId === assertion.id} onClick={() => reject(assertion.id)}>Reject</button>
+                    <button className="text-button danger-text" disabled={savingId === assertion.id} onClick={() => setRejectingId(assertion.id)}>Reject</button>
                   </div>
                 </>
               )}
@@ -125,6 +133,16 @@ export default function AssertionInbox({
           ))}
         </div>
       )}
+      <ConfirmationDialog
+        open={rejectingId !== null}
+        title="Reject this BLIP suggestion?"
+        description="The suggestion will leave the inbox but remain preserved as a rejected assertion. It will not affect active research."
+        confirmLabel="Reject Suggestion"
+        destructive
+        busy={savingId === rejectingId}
+        onCancel={() => setRejectingId(null)}
+        onConfirm={() => { if (rejectingId !== null) reject(rejectingId); }}
+      />
     </section>
   );
 }

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   ApiError,
@@ -9,6 +8,8 @@ import {
   getFrameworks
 } from "@/lib/api";
 import FrameworkClient from "./framework-client";
+import DecisionNavigation from "@/components/decision-navigation";
+import { ErrorState, PageHeader } from "@/components/ui";
 
 export default async function DecisionFrameworkPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -24,21 +25,13 @@ export default async function DecisionFrameworkPage({ params }: { params: Promis
     ]);
     return (
       <>
-        <div className="decision-head">
-          <div><Link className="subtle" href={`/decisions/${id}`}>← Decision Board</Link><h1>Framework</h1><p className="subtle">{workspace.decision.title}</p></div>
-        </div>
-        <nav className="module-tabs" aria-label="Decision modules">
-          <Link className="module-tab" href={`/decisions/${id}`}>Overview</Link>
-          <Link className="module-tab active" href={`/decisions/${id}/framework`}>Framework</Link>
-          <Link className="module-tab" href={`/decisions/${id}/market`}>Market</Link>
-          <span className="module-tab disabled">Areas</span><span className="module-tab disabled">Sites</span><span className="module-tab disabled">Financial</span>
-          <Link className="module-tab" href={`/decisions/${id}/assertions`}>Assertions</Link><span className="module-tab disabled">Decision</span>
-        </nav>
+        <PageHeader eyebrow="How far have we progressed through the methodology?" title="Decision Framework" subtitle={workspace.decision.title} backHref={`/decisions/${id}`} backLabel="Decision Board" />
+        <DecisionNavigation decisionId={decisionId} current="framework" />
         <FrameworkClient decisionId={decisionId} available={available} application={application} progress={progress} assertions={assertions} />
       </>
     );
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) notFound();
-    return <section className="card workspace-error"><h1>Framework unavailable</h1><p>{error instanceof Error ? error.message : "Please try again."}</p></section>;
+    return <ErrorState title="Framework unavailable" message={error instanceof Error ? error.message : "Please try again."} backHref={`/decisions/${id}`} backLabel="Return to Decision Board" />;
   }
 }
