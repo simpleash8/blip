@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { getDecisionWorkspace } from "@/lib/api";
+import { notFound } from "next/navigation";
+import { ApiError, getDecisionWorkspace, getEvidenceSummary } from "@/lib/api";
 
 export default async function DecisionPage({
   params
@@ -7,7 +8,29 @@ export default async function DecisionPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const data = await getDecisionWorkspace(Number(id));
+  const decisionId = Number(id);
+  if (!Number.isInteger(decisionId) || decisionId <= 0) notFound();
+
+  let data;
+  let evidenceSummary;
+  try {
+    [data, evidenceSummary] = await Promise.all([
+      getDecisionWorkspace(decisionId),
+      getEvidenceSummary(decisionId)
+    ]);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) notFound();
+    return (
+      <section className="card workspace-error" role="alert">
+        <div className="eyebrow">Decision workspace unavailable</div>
+        <h1>We couldn&apos;t load this decision.</h1>
+        <p className="subtle">
+          {error instanceof Error ? error.message : "Please try again shortly."}
+        </p>
+        <Link className="button" href="/">Return to dashboard</Link>
+      </section>
+    );
+  }
 
   return (
     <>
@@ -24,6 +47,7 @@ export default async function DecisionPage({
 
       <div className="module-tabs">
         <Link className="module-tab active" href={`/decisions/${id}`}>Overview</Link>
+        <Link className="module-tab" href={`/decisions/${id}/evidence`}>Evidence</Link>
         <Link className="module-tab" href={`/decisions/${id}/market`}>Market</Link>
         <span className="module-tab disabled">Areas</span>
         <span className="module-tab disabled">Sites</span>
@@ -57,6 +81,27 @@ export default async function DecisionPage({
           <section className="card recommendation">
             <div className="eyebrow">Current recommendation</div>
             <div className="action-title">{data.recommendation}</div>
+          </section>
+          <section className="card workspace-evidence-card">
+            <div className="eyebrow">Evidence Engine</div>
+            <div className="evidence-card-heading">
+              <div>
+                <div className="metric-label">Evidence Confidence</div>
+                <div className="metric-value">
+                  {evidenceSummary.weighted_evidence_confidence === null
+                    ? "—"
+                    : `${evidenceSummary.weighted_evidence_confidence}%`}
+                </div>
+              </div>
+              <div className="evidence-card-stats">
+                <span><strong>{evidenceSummary.claims_needing_evidence}</strong> need evidence</span>
+                <span><strong>{evidenceSummary.disputed_claims}</strong> disputed</span>
+              </div>
+            </div>
+            <p className="subtle">Evidence Confidence is separate from Overall Decision Confidence.</p>
+            <Link className="button evidence-review-button" href={`/decisions/${id}/evidence`}>
+              Review Evidence
+            </Link>
           </section>
         </div>
 

@@ -1,5 +1,9 @@
+from __future__ import annotations
+
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field
+from enum import Enum
+from typing import Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 class DecisionCreate(BaseModel):
     title: str = Field(min_length=2, max_length=200)
@@ -44,11 +48,173 @@ class BlockerOut(BaseModel):
 class DecisionWorkspace(BaseModel):
     decision: DecisionSummary
     workflow: list[dict]
-    next_best_action: ActionOut | None
+    next_best_action: Optional[ActionOut]
     blockers: list[BlockerOut]
     recommendation: str
     confidence_explanation: str
     readiness_explanation: str
+
+class ClaimCategory(str, Enum):
+    MARKET = "MARKET"
+    AREA = "AREA"
+    SITE = "SITE"
+    FINANCIAL = "FINANCIAL"
+    RISK = "RISK"
+    GENERAL = "GENERAL"
+
+class Importance(str, Enum):
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+
+class ClaimStatus(str, Enum):
+    OPEN = "OPEN"
+    SUPPORTED = "SUPPORTED"
+    DISPUTED = "DISPUTED"
+    NEEDS_EVIDENCE = "NEEDS_EVIDENCE"
+
+class EvidenceType(str, Enum):
+    GOVERNMENT = "GOVERNMENT"
+    COMPANY = "COMPANY"
+    INDUSTRY = "INDUSTRY"
+    NEWS = "NEWS"
+    INTERVIEW = "INTERVIEW"
+    SITE_VISIT = "SITE_VISIT"
+    INTERNAL = "INTERNAL"
+    OTHER = "OTHER"
+
+class EvidencePosition(str, Enum):
+    SUPPORTS = "SUPPORTS"
+    CONTRADICTS = "CONTRADICTS"
+    NEUTRAL = "NEUTRAL"
+
+class EvidenceQuality(str, Enum):
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+
+class EvidenceCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=240)
+    source_name: str = Field(min_length=1, max_length=200)
+    source_url: Optional[str] = None
+    evidence_type: EvidenceType = EvidenceType.OTHER
+    position: EvidencePosition = EvidencePosition.NEUTRAL
+    quality: EvidenceQuality = EvidenceQuality.MEDIUM
+    notes: Optional[str] = None
+    observed_at: Optional[datetime] = None
+
+    @field_validator("title", "source_name")
+    @classmethod
+    def non_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be blank")
+        return value
+
+class EvidenceUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=240)
+    source_name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    source_url: Optional[str] = None
+    evidence_type: Optional[EvidenceType] = None
+    position: Optional[EvidencePosition] = None
+    quality: Optional[EvidenceQuality] = None
+    notes: Optional[str] = None
+    observed_at: Optional[datetime] = None
+
+    @field_validator("title", "source_name")
+    @classmethod
+    def non_blank(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            raise ValueError("must not be null")
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be blank")
+        return value
+
+    @field_validator("evidence_type", "position", "quality")
+    @classmethod
+    def enum_not_null(cls, value):
+        if value is None:
+            raise ValueError("must not be null")
+        return value
+
+class EvidenceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    claim_id: int
+    title: str
+    source_name: str
+    source_url: Optional[str]
+    evidence_type: EvidenceType
+    position: EvidencePosition
+    quality: EvidenceQuality
+    notes: Optional[str]
+    observed_at: Optional[datetime]
+    created_at: datetime
+    updated_at: datetime
+
+class ClaimCreate(BaseModel):
+    statement: str = Field(min_length=1)
+    category: ClaimCategory = ClaimCategory.GENERAL
+    confidence: int = Field(default=50, ge=0, le=100)
+    importance: Importance = Importance.MEDIUM
+    status: ClaimStatus = ClaimStatus.NEEDS_EVIDENCE
+
+    @field_validator("statement")
+    @classmethod
+    def statement_non_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("statement must not be blank")
+        return value
+
+class ClaimUpdate(BaseModel):
+    statement: Optional[str] = Field(default=None, min_length=1)
+    category: Optional[ClaimCategory] = None
+    confidence: Optional[int] = Field(default=None, ge=0, le=100)
+    importance: Optional[Importance] = None
+    status: Optional[ClaimStatus] = None
+
+    @field_validator("statement")
+    @classmethod
+    def statement_non_blank(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            raise ValueError("statement must not be null")
+        value = value.strip()
+        if not value:
+            raise ValueError("statement must not be blank")
+        return value
+
+    @field_validator("category", "confidence", "importance", "status")
+    @classmethod
+    def claim_field_not_null(cls, value):
+        if value is None:
+            raise ValueError("must not be null")
+        return value
+
+class ClaimOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    decision_id: int
+    statement: str
+    category: ClaimCategory
+    confidence: int
+    importance: Importance
+    status: ClaimStatus
+    created_at: datetime
+    updated_at: datetime
+    evidence: list[EvidenceOut] = Field(default_factory=list)
+
+class EvidenceSummary(BaseModel):
+    total_claims: int
+    claims_with_evidence: int
+    claims_needing_evidence: int
+    supported_claims: int
+    disputed_claims: int
+    weighted_evidence_confidence: Optional[float]
 
 class MarketAnswerUpdate(BaseModel):
     answer: str = ""
@@ -69,7 +235,7 @@ class MarketQuestionOut(BaseModel):
     evidence_note: str
     source_url: str
     confidence: int
-    updated_at: datetime | None = None
+    updated_at: Optional[datetime] = None
 
 class MarketIntelligenceOut(BaseModel):
     decision_id: int

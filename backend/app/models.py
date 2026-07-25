@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 from datetime import datetime
+from typing import Optional
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
@@ -26,6 +29,9 @@ class Decision(Base):
         back_populates="decision", cascade="all, delete-orphan"
     )
     market_answers: Mapped[list["MarketAnswer"]] = relationship(
+        back_populates="decision", cascade="all, delete-orphan"
+    )
+    claims: Mapped[list["Claim"]] = relationship(
         back_populates="decision", cascade="all, delete-orphan"
     )
 
@@ -81,3 +87,43 @@ class MarketAnswer(Base):
 
     decision: Mapped[Decision] = relationship(back_populates="market_answers")
     question: Mapped[MarketQuestion] = relationship(back_populates="answers")
+
+class Claim(Base):
+    __tablename__ = "claims"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    decision_id: Mapped[int] = mapped_column(ForeignKey("decisions.id"), index=True)
+    statement: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(30), default="GENERAL")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    importance: Mapped[str] = mapped_column(String(20), default="MEDIUM")
+    status: Mapped[str] = mapped_column(String(30), default="NEEDS_EVIDENCE")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    decision: Mapped[Decision] = relationship(back_populates="claims")
+    evidence: Mapped[list["Evidence"]] = relationship(
+        back_populates="claim", cascade="all, delete-orphan"
+    )
+
+class Evidence(Base):
+    __tablename__ = "evidence"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    claim_id: Mapped[int] = mapped_column(ForeignKey("claims.id"), index=True)
+    title: Mapped[str] = mapped_column(String(240))
+    source_name: Mapped[str] = mapped_column(String(200))
+    source_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    evidence_type: Mapped[str] = mapped_column(String(30), default="OTHER")
+    position: Mapped[str] = mapped_column(String(30), default="NEUTRAL")
+    quality: Mapped[str] = mapped_column(String(20), default="MEDIUM")
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    observed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    claim: Mapped[Claim] = relationship(back_populates="evidence")

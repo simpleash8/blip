@@ -1,6 +1,6 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from .models import Action, Blocker, Decision, MarketAnswer, MarketQuestion
+from .models import Action, Blocker, Claim, Decision, MarketAnswer, MarketQuestion
 
 QUESTION_LIBRARY = [
     ("DEM-001", "Demographics", "What is the population of the target city and wider metropolitan area?", "Record both city proper and metro population where boundaries differ.", "NUMBER", 1.0),
@@ -140,3 +140,19 @@ def seed_database(db: Session) -> None:
 
     for decision in db.scalars(select(Decision)).all():
         ensure_answers(db, decision)
+
+    # Development seed only: a claim to demonstrate the evidence workflow.
+    # It intentionally has no evidence, source, URL, or fabricated statistics.
+    manila = db.scalar(select(Decision).where(Decision.code == "BNC-MNL-001"))
+    if manila and not db.scalar(
+        select(Claim).where(Claim.decision_id == manila.id)
+    ):
+        db.add(Claim(
+            decision_id=manila.id,
+            statement="Metro Manila has sufficient affluent demand to support a premium destination steakhouse.",
+            category="MARKET",
+            confidence=50,
+            importance="HIGH",
+            status="NEEDS_EVIDENCE",
+        ))
+        db.commit()

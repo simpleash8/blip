@@ -6,11 +6,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from .database import Base, SessionLocal, engine, get_db
-from .models import Action, Decision, MarketAnswer, MarketQuestion
+from .models import Action, Claim, Decision, Evidence, MarketAnswer, MarketQuestion
 from .schemas import (
+    ClaimCreate,
+    ClaimOut,
+    ClaimUpdate,
     DecisionCreate,
     DecisionSummary,
     DecisionWorkspace,
+    EvidenceCreate,
+    EvidenceOut,
+    EvidenceSummary,
+    EvidenceUpdate,
     MarketAnswerUpdate,
     MarketIntelligenceOut,
     MarketQuestionOut,
@@ -122,6 +129,114 @@ def decision_workspace(decision_id: int, db: Session = Depends(get_db)):
         recommendation=recommendation,
         confidence_explanation=f"{decision.confidence:.0f}% of the current conclusion is supported by sufficiently credible evidence.",
         readiness_explanation=f"{decision.readiness:.0f}% of the evidence required for a responsible decision is complete.",
+    )
+
+def get_claim_or_404(claim_id: int, db: Session) -> Claim:
+    claim = db.scalar(
+        select(Claim)
+        .where(Claim.id == claim_id)
+        .options(selectinload(Claim.evidence))
+    )
+    if not claim:
+        raise HTTPException(status_code=404, detail="Claim not found.")
+    return claim
+
+@app.get("/decisions/{decision_id}/claims", response_model=list[ClaimOut])
+def list_claims(decision_id: int, db: Session = Depends(get_db)):
+    if not db.get(Decision, decision_id):
+        raise HTTPException(status_code=404, detail="Decision not found.")
+    return list(db.scalars(
+        select(Claim)
+        .where(Claim.decision_id == decision_id)
+        .options(selectinload(Claim.evidence))
+        .order_by(Claim.updated_at.desc())
+    ).all())
+
+@app.post("/decisions/{decision_id}/claims", response_model=ClaimOut, status_code=201)
+def create_claim(decision_id: int, payload: ClaimCreate, db: Session = Depends(get_db)):
+    if not db.get(Decision, decision_id):
+        raise HTTPException(status_code=404, detail="Decision not found.")
+    claim = Claim(decision_id=decision_id, **payload.model_dump())
+    db.add(claim)
+    db.commit()
+    return get_claim_or_404(claim.id, db)
+
+@app.get("/claims/{claim_id}", response_model=ClaimOut)
+def get_claim(claim_id: int, db: Session = Depends(get_db)):
+    return get_claim_or_404(claim_id, db)
+
+@app.patch("/claims/{claim_id}", response_model=ClaimOut)
+def update_claim(claim_id: int, payload: ClaimUpdate, db: Session = Depends(get_db)):
+    claim = get_claim_or_404(claim_id, db)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(claim, field, value)
+    db.commit()
+    return get_claim_or_404(claim_id, db)
+
+@app.delete("/claims/{claim_id}", status_code=204)
+def delete_claim(claim_id: int, db: Session = Depends(get_db)):
+    claim = get_claim_or_404(claim_id, db)
+    db.delete(claim)
+    db.commit()
+
+@app.post("/claims/{claim_id}/evidence", response_model=EvidenceOut, status_code=201)
+def add_evidence(claim_id: int, payload: EvidenceCreate, db: Session = Depends(get_db)):
+    get_claim_or_404(claim_id, db)
+    evidence = Evidence(claim_id=claim_id, **payload.model_dump())
+    db.add(evidence)
+    db.commit()
+    db.refresh(evidence)
+    return evidence
+
+@app.patch("/evidence/{evidence_id}", response_model=EvidenceOut)
+def update_evidence(
+    evidence_id: int, payload: EvidenceUpdate, db: Session = Depends(get_db)
+):
+    evidence = db.get(Evidence, evidence_id)
+    if not evidence:
+        raise HTTPException(status_code=404, detail="Evidence not found.")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(evidence, field, value)
+    db.commit()
+    db.refresh(evidence)
+    return evidence
+
+@app.delete("/evidence/{evidence_id}", status_code=204)
+def delete_evidence(evidence_id: int, db: Session = Depends(get_db)):
+    evidence = db.get(Evidence, evidence_id)
+    if not evidence:
+        raise HTTPException(status_code=404, detail="Evidence not found.")
+    db.delete(evidence)
+    db.commit()
+
+@app.get("/decisions/{decision_id}/evidence-summary", response_model=EvidenceSummary)
+def evidence_summary(decision_id: int, db: Session = Depends(get_db)):
+    if not db.get(Decision, decision_id):
+        raise HTTPException(status_code=404, detail="Decision not found.")
+    claims = list(db.scalars(
+        select(Claim)
+        .where(Claim.decision_id == decision_id)
+        .options(selectinload(Claim.evidence))
+    ).all())
+    importance_weights = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+    total_weight = sum(importance_weights[claim.importance] for claim in claims)
+    weighted_confidence = (
+        round(sum(
+            claim.confidence * importance_weights[claim.importance]
+            for claim in claims
+        ) / total_weight, 1)
+        if total_weight
+        else None
+    )
+    return EvidenceSummary(
+        total_claims=len(claims),
+        claims_with_evidence=sum(bool(claim.evidence) for claim in claims),
+        claims_needing_evidence=sum(
+            claim.status == "NEEDS_EVIDENCE" for claim in claims
+        ),
+        supported_claims=sum(claim.status == "SUPPORTED" for claim in claims),
+        disputed_claims=sum(claim.status == "DISPUTED" for claim in claims),
+        weighted_evidence_confidence=weighted_confidence,
     )
 
 def build_market_payload(decision: Decision, answers: list[MarketAnswer]) -> MarketIntelligenceOut:

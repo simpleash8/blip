@@ -8,6 +8,16 @@ function getApiUrl(): string {
 
 export const API_URL = getApiUrl();
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 export type Decision = {
   id: number;
   code: string;
@@ -77,6 +87,58 @@ export type MarketIntelligence = {
   total_count: number;
 };
 
+export type ClaimCategory = "MARKET" | "AREA" | "SITE" | "FINANCIAL" | "RISK" | "GENERAL";
+export type Importance = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+export type ClaimStatus = "OPEN" | "SUPPORTED" | "DISPUTED" | "NEEDS_EVIDENCE";
+export type EvidenceType =
+  | "GOVERNMENT"
+  | "COMPANY"
+  | "INDUSTRY"
+  | "NEWS"
+  | "INTERVIEW"
+  | "SITE_VISIT"
+  | "INTERNAL"
+  | "OTHER";
+export type EvidencePosition = "SUPPORTS" | "CONTRADICTS" | "NEUTRAL";
+export type EvidenceQuality = "LOW" | "MEDIUM" | "HIGH";
+
+export type Evidence = {
+  id: number;
+  claim_id: number;
+  title: string;
+  source_name: string;
+  source_url: string | null;
+  evidence_type: EvidenceType;
+  position: EvidencePosition;
+  quality: EvidenceQuality;
+  notes: string | null;
+  observed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Claim = {
+  id: number;
+  decision_id: number;
+  statement: string;
+  category: ClaimCategory;
+  confidence: number;
+  importance: Importance;
+  status: ClaimStatus;
+  created_at: string;
+  updated_at: string;
+  evidence: Evidence[];
+};
+
+export type EvidenceSummary = {
+  total_claims: number;
+  claims_with_evidence: number;
+  claims_needing_evidence: number;
+  supported_claims: number;
+  disputed_claims: number;
+  weighted_evidence_confidence: number | null;
+};
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
@@ -88,8 +150,28 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    throw new Error(await response.text());
+    const text = await response.text();
+    let message = `Request failed with status ${response.status}.`;
+    try {
+      const parsed = JSON.parse(text) as {
+        detail?: string | Array<{ loc?: Array<string | number>; msg?: string }>;
+      };
+      if (typeof parsed.detail === "string") {
+        message = parsed.detail;
+      } else if (Array.isArray(parsed.detail)) {
+        message = parsed.detail
+          .map((item) => {
+            const field = item.loc?.at(-1);
+            return `${field ? `${field}: ` : ""}${item.msg ?? "Invalid value"}`;
+          })
+          .join(" ");
+      }
+    } catch {
+      if (text) message = text;
+    }
+    throw new ApiError(response.status, message);
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -125,3 +207,68 @@ export const createDecision = (payload: {
     method: "POST",
     body: JSON.stringify(payload)
   });
+
+export const getClaims = (decisionId: number) =>
+  request<Claim[]>(`/decisions/${decisionId}/claims`);
+
+export const getClaim = (claimId: number) =>
+  request<Claim>(`/claims/${claimId}`);
+
+export const createClaim = (
+  decisionId: number,
+  payload: {
+    statement: string;
+    category: ClaimCategory;
+    confidence: number;
+    importance: Importance;
+    status?: ClaimStatus;
+  }
+) =>
+  request<Claim>(`/decisions/${decisionId}/claims`, {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+
+export const updateClaim = (
+  claimId: number,
+  payload: Partial<Pick<Claim, "statement" | "category" | "confidence" | "importance" | "status">>
+) =>
+  request<Claim>(`/claims/${claimId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload)
+  });
+
+export const deleteClaim = (claimId: number) =>
+  request<void>(`/claims/${claimId}`, { method: "DELETE" });
+
+export type EvidencePayload = {
+  title: string;
+  source_name: string;
+  source_url: string | null;
+  evidence_type: EvidenceType;
+  position: EvidencePosition;
+  quality: EvidenceQuality;
+  notes: string | null;
+  observed_at: string | null;
+};
+
+export const addEvidence = (claimId: number, payload: EvidencePayload) =>
+  request<Evidence>(`/claims/${claimId}/evidence`, {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+
+export const updateEvidence = (
+  evidenceId: number,
+  payload: Partial<EvidencePayload>
+) =>
+  request<Evidence>(`/evidence/${evidenceId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload)
+  });
+
+export const deleteEvidence = (evidenceId: number) =>
+  request<void>(`/evidence/${evidenceId}`, { method: "DELETE" });
+
+export const getEvidenceSummary = (decisionId: number) =>
+  request<EvidenceSummary>(`/decisions/${decisionId}/evidence-summary`);
