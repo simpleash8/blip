@@ -29,6 +29,7 @@ export default async function MarketPage({
 
       <div className="module-tabs">
         <Link className="module-tab" href={`/decisions/${id}`}>Overview</Link>
+        <Link className="module-tab" href={`/decisions/${id}/framework`}>Framework</Link>
         <Link className="module-tab active" href={`/decisions/${id}/market`}>Market</Link>
         <span className="module-tab disabled">Areas</span>
         <span className="module-tab disabled">Sites</span>

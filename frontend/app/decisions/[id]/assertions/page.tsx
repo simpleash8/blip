@@ -44,6 +44,7 @@ export default async function AssertionsPage({
 
         <nav className="module-tabs" aria-label="Decision workspace modules">
           <Link className="module-tab" href={`/decisions/${id}`}>Overview</Link>
+          <Link className="module-tab" href={`/decisions/${id}/framework`}>Framework</Link>
           <Link className="module-tab" href={`/decisions/${id}/market`}>Market</Link>
           <span className="module-tab disabled" aria-disabled="true">Areas</span>
           <span className="module-tab disabled" aria-disabled="true">Sites</span>

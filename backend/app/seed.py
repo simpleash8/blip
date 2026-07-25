@@ -5,10 +5,130 @@ from .models import (
     Assertion,
     Blocker,
     Decision,
+    Framework,
+    FrameworkAssertion,
+    FrameworkDomain,
     MarketAnswer,
     MarketQuestion,
     Thesis,
 )
+
+FRAMEWORK_CODE = "PREMIUM-STEAKHOUSE-EXPANSION"
+FRAMEWORK_THESIS = (
+    "[Concept] can establish a commercially sustainable premium destination "
+    "restaurant in [Market] by attracting sufficient affluent, visitor and "
+    "corporate demand, securing an operationally suitable site, and achieving "
+    "acceptable returns on invested capital."
+)
+
+# Product methodology seed. Every statement is a question to test, never a fact.
+FRAMEWORK_DOMAINS = [
+    ("MARKET", "Market", "Demand, competition and operating-market fundamentals.", [
+        ("MKT-01", "The target market contains sufficient affluent demand to support premium average spend.", "Tests whether the addressable resident base matches the concept's price position.", "CRITICAL", "CRITICAL", True),
+        ("MKT-02", "Premium dining is culturally and commercially established in the target market.", "Tests whether customers already understand and purchase premium restaurant occasions.", "HIGH", "HIGH", True),
+        ("MKT-03", "The market contains enough destination-dining demand beyond immediate footfall.", "A destination concept must attract deliberate journeys rather than rely only on passing trade.", "HIGH", "HIGH", True),
+        ("MKT-04", "International and domestic visitor demand can materially support revenue.", "Tests the role visitors may play without assuming their volume or spend.", "MEDIUM", "HIGH", False),
+        ("MKT-05", "Corporate and business dining can support weekday utilisation.", "Tests whether business occasions can reduce weekday demand concentration.", "HIGH", "HIGH", True),
+        ("MKT-06", "The competitive environment leaves room for meaningful differentiation.", "Tests whether the concept can own a credible position among direct and indirect competitors.", "CRITICAL", "CRITICAL", True),
+        ("MKT-07", "The labour market can support premium culinary and service standards.", "Tests whether recruitment, retention and training can sustain the promised experience.", "HIGH", "HIGH", True),
+    ]),
+    ("AREA", "Area", "Catchment quality, access, behaviour and place-brand fit.", [
+        ("ARE-01", "The selected area contains a sufficient concentration of target customers.", "Tests whether relevant resident, visitor and professional audiences are concentrated nearby.", "CRITICAL", "CRITICAL", True),
+        ("ARE-02", "The area is accessible from multiple affluent residential and commercial catchments.", "Tests whether the location can draw from more than one demand pool.", "HIGH", "HIGH", True),
+        ("ARE-03", "Journey reliability is acceptable during peak periods and adverse weather.", "Tests whether practical travel conditions undermine destination intent.", "HIGH", "HIGH", True),
+        ("ARE-04", "The area supports evening and weekend destination behaviour.", "Tests whether customer behaviour aligns with the concept's core trading periods.", "HIGH", "MEDIUM", True),
+        ("ARE-05", "Nearby hotels, offices, residences and complementary venues strengthen demand.", "Tests the quality and diversity of surrounding demand generators.", "MEDIUM", "MEDIUM", False),
+        ("ARE-06", "The area's brand perception is compatible with premium positioning.", "Tests whether place reputation reinforces rather than dilutes the proposition.", "HIGH", "HIGH", True),
+    ]),
+    ("SITE", "Site", "Physical, operational, lease and permission suitability.", [
+        ("SIT-01", "The site has sufficient capacity for the intended seat count and operating model.", "Tests whether usable space supports the commercial and service model.", "CRITICAL", "CRITICAL", True),
+        ("SIT-02", "Visibility and arrival experience support destination positioning.", "Tests whether discovery, frontage and arrival reinforce a premium occasion.", "HIGH", "HIGH", True),
+        ("SIT-03", "Vehicle access, parking and drop-off arrangements are adequate.", "Tests whether dominant customer arrival modes can be served reliably.", "HIGH", "HIGH", True),
+        ("SIT-04", "The building permits required extraction, charcoal cooking and back-of-house infrastructure.", "Tests whether core kitchen systems are technically and legally feasible.", "CRITICAL", "CRITICAL", True),
+        ("SIT-05", "Ceiling height, frontage and layout can support the intended guest experience.", "Tests whether the physical envelope can deliver the design and operating brief.", "HIGH", "HIGH", True),
+        ("SIT-06", "The lease structure protects the investment over the required payback period.", "Tests tenure, options, obligations and protections against the capital commitment.", "CRITICAL", "CRITICAL", True),
+        ("SIT-07", "The site can operate without unacceptable neighbour, licensing or access restrictions.", "Tests constraints that could impair hours, capacity, cooking or guest access.", "HIGH", "HIGH", True),
+    ]),
+    ("FINANCIAL", "Financial", "Commercial resilience, capital efficiency and return requirements.", [
+        ("FIN-01", "Expected revenue supports occupancy costs within the group's accepted range.", "Tests whether the rent burden is sustainable under credible trading assumptions.", "CRITICAL", "CRITICAL", True),
+        ("FIN-02", "Required capital expenditure is proportionate to expected returns.", "Tests whether the investment scale is justified by risk-adjusted commercial benefit.", "CRITICAL", "CRITICAL", True),
+        ("FIN-03", "Downside, base and upside scenarios remain decision-useful.", "Requires explicit scenarios so the decision is not dependent on one forecast.", "HIGH", "HIGH", True),
+        ("FIN-04", "Labour and food-cost assumptions are achievable.", "Tests whether major controllable costs reflect realistic operating conditions.", "HIGH", "HIGH", True),
+        ("FIN-05", "The lease term is sufficient to recover the initial investment.", "Tests whether secure trading tenure matches the payback requirement.", "CRITICAL", "CRITICAL", True),
+        ("FIN-06", "The investment can achieve the organisation's minimum return threshold.", "Tests the proposal against the capital owner's stated hurdle.", "CRITICAL", "CRITICAL", True),
+    ]),
+    ("RISK", "Risk", "Concentration, regulatory, macroeconomic and failure-mode resilience.", [
+        ("RSK-01", "The decision is not excessively dependent on one customer segment.", "Tests demand concentration and the resilience of the revenue mix.", "HIGH", "HIGH", True),
+        ("RSK-02", "Regulatory and licensing risks are understood and manageable.", "Tests whether approvals, restrictions and compliance obligations are tolerable.", "CRITICAL", "CRITICAL", True),
+        ("RSK-03", "Currency and economic volatility do not make the investment unacceptable.", "Tests exposure to demand shocks, imported inputs and capital-value movement.", "HIGH", "HIGH", True),
+        ("RSK-04", "The concept remains differentiated if competitors respond.", "Tests whether competitive advantage can survive imitation or new entry.", "MEDIUM", "HIGH", False),
+        ("RSK-05", "The principal failure scenarios have identifiable mitigations.", "Requires explicit downside causes, warning signals and practical responses.", "CRITICAL", "CRITICAL", True),
+    ]),
+]
+
+def ensure_framework_library(db: Session) -> Framework:
+    framework = db.scalar(select(Framework).where(Framework.code == FRAMEWORK_CODE))
+    values = dict(
+        name="Premium Steakhouse Expansion",
+        description=(
+            "A disciplined methodology for testing premium destination restaurant "
+            "expansion before committing capital."
+        ),
+        version="0.1",
+        decision_type="Market and site expansion",
+        concept_type="Premium destination steakhouse",
+        status="ACTIVE",
+        thesis_template=FRAMEWORK_THESIS,
+    )
+    if framework is None:
+        framework = Framework(code=FRAMEWORK_CODE, **values)
+        db.add(framework)
+        db.flush()
+    else:
+        for key, value in values.items():
+            setattr(framework, key, value)
+
+    for domain_order, (code, name, description, assertions) in enumerate(
+        FRAMEWORK_DOMAINS, start=1
+    ):
+        domain = db.scalar(select(FrameworkDomain).where(
+            FrameworkDomain.framework_id == framework.id,
+            FrameworkDomain.code == code,
+        ))
+        if domain is None:
+            domain = FrameworkDomain(
+                framework_id=framework.id,
+                code=code,
+                name=name,
+                description=description,
+                sort_order=domain_order,
+            )
+            db.add(domain)
+            db.flush()
+        domain.name = name
+        domain.description = description
+        domain.sort_order = domain_order
+        for assertion_order, item in enumerate(assertions, start=1):
+            assertion_code, statement, rationale, importance, burden, required = item
+            definition = db.scalar(select(FrameworkAssertion).where(
+                FrameworkAssertion.framework_domain_id == domain.id,
+                FrameworkAssertion.code == assertion_code,
+            ))
+            if definition is None:
+                definition = FrameworkAssertion(
+                    framework_domain_id=domain.id, code=assertion_code
+                )
+                db.add(definition)
+            definition.statement_template = statement
+            definition.rationale = rationale
+            definition.category = code
+            definition.default_importance = importance
+            definition.default_burden_of_proof = burden
+            definition.required = required
+            definition.sort_order = assertion_order
+    db.commit()
+    db.refresh(framework)
+    return framework
 
 QUESTION_LIBRARY = [
     ("DEM-001", "Demographics", "What is the population of the target city and wider metropolitan area?", "Record both city proper and metro population where boundaries differ.", "NUMBER", 1.0),
@@ -90,6 +210,7 @@ def ensure_answers(db: Session, decision: Decision) -> None:
     db.commit()
 
 def seed_database(db: Session) -> None:
+    ensure_framework_library(db)
     ensure_question_library(db)
 
     existing = db.scalar(select(Decision).where(Decision.code == "BNC-MNL-001"))

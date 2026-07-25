@@ -18,7 +18,7 @@ export default function RootLayout({
             <nav className="nav">
               <Link className="active" href="/">Dashboard</Link>
               <Link href="/">Decisions</Link>
-              <Link href="/">Knowledge</Link>
+              <Link href="/frameworks">Frameworks</Link>
               <Link href="/">Reports</Link>
               <Link href="/">Settings</Link>
             </nav>

@@ -141,6 +141,7 @@ export default function AssertionEditor({
     const form = new FormData(event.currentTarget);
     run(async () => {
       await updateAssertion(selectedAssertion.id, {
+        statement: String(form.get("statement") ?? ""),
         confidence: Number(form.get("confidence")),
         importance: form.get("importance") as Importance,
         status: form.get("status") as AssertionStatus,
@@ -317,6 +318,10 @@ export default function AssertionEditor({
                       <span>{formatLabel(assertion.importance)} importance</span>
                       <span>{formatLabel(assertion.burden_of_proof)} burden</span>
                       <span className={`origin-badge origin-${assertion.origin.toLowerCase()}`}>{formatLabel(assertion.origin)}</span>
+                      {assertion.framework_name && <span>{assertion.framework_name}</span>}
+                      {assertion.framework_domain && <span>{assertion.framework_domain}</span>}
+                      {assertion.framework_required !== null && <span>{assertion.framework_required ? "Required" : "Optional"}</span>}
+                      {assertion.origin === "FRAMEWORK" && <span>{formatLabel(assertion.applicability)}</span>}
                       <span>{assertion.evidence.length} evidence</span>
                       <span className="supports-text">{supports} supporting</span>
                       <span className="contradicts-text">{contradicts} contradicting</span>
@@ -343,7 +348,18 @@ export default function AssertionEditor({
                 {selectedAssertion.reason && (
                   <p className="assertion-reason">{selectedAssertion.reason}</p>
                 )}
+                {selectedAssertion.origin === "FRAMEWORK" && (
+                  <div className="framework-assertion-context">
+                    <strong>{selectedAssertion.framework_name} · {selectedAssertion.framework_domain}</strong>
+                    <span>{selectedAssertion.framework_required ? "Required" : "Optional"} · {formatLabel(selectedAssertion.applicability)}</span>
+                    <p>{selectedAssertion.framework_rationale}</p>
+                  </div>
+                )}
                 <form className="assertion-edit-grid" onSubmit={saveAssertion}>
+                  <label className="field full">
+                    <span>Assertion wording</span>
+                    <textarea name="statement" defaultValue={selectedAssertion.statement} required />
+                  </label>
                   <label className="field">
                     <span>Confidence</span>
                     <input name="confidence" type="number" min="0" max="100" defaultValue={selectedAssertion.confidence} required />
@@ -368,10 +384,14 @@ export default function AssertionEditor({
                   </label>
                   <div className="form-actions">
                     <button className="button" disabled={saving}>Save assertion</button>
-                    <button className="text-button danger-text" type="button" onClick={removeAssertion}>
-                      {confirmingAssertionDelete ? "Confirm delete assertion" : "Delete"}
-                    </button>
-                    {confirmingAssertionDelete && <button className="text-button" type="button" onClick={() => setConfirmingAssertionDelete(false)}>Cancel</button>}
+                    {selectedAssertion.origin !== "FRAMEWORK" && (
+                      <>
+                        <button className="text-button danger-text" type="button" onClick={removeAssertion}>
+                          {confirmingAssertionDelete ? "Confirm delete assertion" : "Delete"}
+                        </button>
+                        {confirmingAssertionDelete && <button className="text-button" type="button" onClick={() => setConfirmingAssertionDelete(false)}>Cancel</button>}
+                      </>
+                    )}
                   </div>
                 </form>
               </section>

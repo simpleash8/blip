@@ -5,7 +5,9 @@ import {
   getAssertionInbox,
   getAssertionSummary,
   getAssertions,
-  getDecisionWorkspace
+  getDecisionWorkspace,
+  getDecisionFramework,
+  getFrameworkProgress
 } from "@/lib/api";
 import { getDecisionBoardAction } from "@/lib/decision-board";
 import ThesisCard from "./thesis-card";
@@ -24,17 +26,22 @@ export default async function DecisionPage({
   if (!Number.isInteger(decisionId) || decisionId <= 0) notFound();
 
   try {
-    const [workspace, assertions, summary, suggestions] = await Promise.all([
+    const [workspace, assertions, summary, suggestions, appliedFramework, frameworkProgress] = await Promise.all([
       getDecisionWorkspace(decisionId),
       getAssertions(decisionId),
       getAssertionSummary(decisionId),
-      getAssertionInbox(decisionId)
+      getAssertionInbox(decisionId),
+      getDecisionFramework(decisionId),
+      getFrameworkProgress(decisionId)
     ]);
     const criticalAssertions = assertions.filter((item) => item.importance === "CRITICAL");
     const evidenceGaps = assertions.filter(
       (item) => item.evidence.length === 0 || item.status === "RESEARCHING"
     );
-    const nextAction = getDecisionBoardAction(summary, assertions, workspace);
+    const nextAction = getDecisionBoardAction(summary, assertions, workspace, frameworkProgress);
+    const weakestDomain = frameworkProgress.progress_by_domain
+      .filter((item) => item.total_active > 0)
+      .sort((a, b) => (a.percentage ?? 0) - (b.percentage ?? 0))[0];
 
     return (
       <>
@@ -52,6 +59,7 @@ export default async function DecisionPage({
 
         <nav className="module-tabs" aria-label="Decision Board modules">
           <Link className="module-tab active" href={`/decisions/${id}`}>Overview</Link>
+          <Link className="module-tab" href={`/decisions/${id}/framework`}>Framework</Link>
           <Link className="module-tab" href={`/decisions/${id}/market`}>Market</Link>
           <span className="module-tab disabled" aria-disabled="true">Areas</span>
           <span className="module-tab disabled" aria-disabled="true">Sites</span>
@@ -61,6 +69,34 @@ export default async function DecisionPage({
         </nav>
 
         <ThesisCard decisionId={decisionId} initialThesis={workspace.thesis} />
+
+        <section className="card decision-framework-card">
+          {!appliedFramework ? (
+            <>
+              <div className="eyebrow">Decision Framework</div>
+              <h2>No decision framework has been applied.</h2>
+              <p className="subtle">Apply a framework to define the minimum research standard for this decision.</p>
+              <Link className="button button-blue" href={`/decisions/${id}/framework`}>Choose Framework</Link>
+            </>
+          ) : (
+            <>
+              <div className="section-head">
+                <div><div className="eyebrow">Decision Framework</div><h2>{appliedFramework.framework.name}</h2><p className="subtle">Version {appliedFramework.framework_version} · {appliedFramework.status}</p></div>
+                <Link className="button" href={`/decisions/${id}/framework`}>Review Framework</Link>
+              </div>
+              <div className="framework-progress-summary">
+                <div><strong>{frameworkProgress.framework_progress ?? "—"}%</strong><span>Framework Progress</span></div>
+                <div><strong>{frameworkProgress.required_assertions_completed}/{frameworkProgress.required_assertions}</strong><span>Required complete</span></div>
+                <div><strong>{weakestDomain?.name ?? "—"}</strong><span>Current weakest domain</span></div>
+              </div>
+              <div className="domain-progress-list">
+                {frameworkProgress.progress_by_domain.map((domain) => (
+                  <div key={domain.code}><span>{domain.name}</span><progress max="100" value={domain.percentage ?? 0} /><strong>{domain.percentage ?? "—"}%</strong></div>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
 
         <section className="board-metrics" aria-label="Decision metrics">
           <div className="card">

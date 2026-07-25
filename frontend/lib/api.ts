@@ -109,6 +109,7 @@ export type AssertionStatus =
   | "RESOLVED";
 export type AssertionOrigin = "FRAMEWORK" | "BLIP" | "USER" | "IMPORTED";
 export type BurdenOfProof = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+export type Applicability = "ACTIVE" | "NOT_APPLICABLE" | "ARCHIVED";
 export type EvidenceType =
   | "GOVERNMENT"
   | "COMPANY"
@@ -148,6 +149,13 @@ export type Assertion = {
   burden_of_proof: BurdenOfProof;
   reason: string | null;
   rejected_at: string | null;
+  framework_assertion_id: number | null;
+  framework_name: string | null;
+  framework_domain: string | null;
+  framework_required: boolean | null;
+  framework_rationale: string | null;
+  applicability: Applicability;
+  applicability_reason: string | null;
   created_at: string;
   updated_at: string;
   evidence: Evidence[];
@@ -165,6 +173,82 @@ export type AssertionSummary = {
   disputed_assertions: number;
   weighted_evidence_confidence: number | null;
   research_completeness: number | null;
+};
+
+export type FrameworkAssertion = {
+  id: number;
+  framework_domain_id: number;
+  code: string;
+  statement_template: string;
+  rationale: string;
+  category: AssertionCategory;
+  default_importance: Importance;
+  default_burden_of_proof: BurdenOfProof;
+  required: boolean;
+  sort_order: number;
+};
+
+export type FrameworkDomain = {
+  id: number;
+  framework_id: number;
+  code: string;
+  name: string;
+  description: string;
+  sort_order: number;
+  assertions: FrameworkAssertion[];
+};
+
+export type Framework = {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  version: string;
+  decision_type: string;
+  concept_type: string;
+  status: string;
+  thesis_template: string | null;
+  created_at: string;
+  updated_at: string;
+  domain_count?: number;
+  assertion_count?: number;
+  domains?: FrameworkDomain[];
+};
+
+export type DecisionFramework = {
+  id: number;
+  decision_id: number;
+  framework_id: number;
+  framework_version: string;
+  applied_at: string;
+  status: string;
+  framework: Framework & { domains: FrameworkDomain[] };
+};
+
+export type DomainProgress = {
+  code: string;
+  name: string;
+  total_active: number;
+  completed: number;
+  percentage: number | null;
+};
+
+export type FrameworkProgress = {
+  framework_applied: boolean;
+  framework_name: string | null;
+  framework_version: string | null;
+  framework_status: string | null;
+  total_framework_assertions: number;
+  active_framework_assertions: number;
+  completed_framework_assertions: number;
+  researching_framework_assertions: number;
+  required_assertions: number;
+  required_assertions_completed: number;
+  not_applicable_assertions: number;
+  archived_assertions: number;
+  assertions_without_evidence: number;
+  framework_progress: number | null;
+  progress_by_domain: DomainProgress[];
 };
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -324,3 +408,34 @@ export const acceptAssertion = (assertionId: number) =>
 
 export const rejectAssertion = (assertionId: number) =>
   request<Assertion>(`/assertions/${assertionId}/reject`, { method: "POST" });
+
+export const getFrameworks = () => request<Framework[]>("/frameworks");
+export const getFramework = (frameworkId: number) =>
+  request<Framework & { domains: FrameworkDomain[] }>(`/frameworks/${frameworkId}`);
+export const getDecisionFramework = (decisionId: number) =>
+  request<DecisionFramework | null>(`/decisions/${decisionId}/framework`);
+export const getFrameworkProgress = (decisionId: number) =>
+  request<FrameworkProgress>(`/decisions/${decisionId}/framework-progress`);
+export const applyFramework = (
+  decisionId: number,
+  frameworkId: number,
+  createThesisIfAbsent = true
+) =>
+  request<{
+    application: DecisionFramework;
+    assertions_created: number;
+    thesis_created: boolean;
+    duplicate: boolean;
+  }>(`/decisions/${decisionId}/frameworks/${frameworkId}/apply`, {
+    method: "POST",
+    body: JSON.stringify({ create_thesis_if_absent: createThesisIfAbsent })
+  });
+export const updateApplicability = (
+  assertionId: number,
+  applicability: Applicability,
+  reason: string | null
+) =>
+  request<Assertion>(`/assertions/${assertionId}/applicability`, {
+    method: "PATCH",
+    body: JSON.stringify({ applicability, reason })
+  });

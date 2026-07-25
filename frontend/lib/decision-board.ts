@@ -1,4 +1,4 @@
-import { Assertion, AssertionSummary, DecisionWorkspace } from "./api";
+import { Assertion, AssertionSummary, DecisionWorkspace, FrameworkProgress } from "./api";
 
 const STAGE_FALLBACKS: Record<string, string> = {
   OPPORTUNITY: "Complete opportunity intake.",
@@ -12,7 +12,8 @@ const STAGE_FALLBACKS: Record<string, string> = {
 export function getDecisionBoardAction(
   summary: AssertionSummary,
   assertions: Assertion[],
-  workspace: DecisionWorkspace
+  workspace: DecisionWorkspace,
+  framework?: FrameworkProgress
 ) {
   if (summary.proposed_blip_suggestions > 0) {
     return {
@@ -22,13 +23,28 @@ export function getDecisionBoardAction(
     };
   }
   const unsupportedCritical = assertions.find(
-    (item) => item.importance === "CRITICAL" && item.evidence.length === 0
+    (item) =>
+      item.origin === "FRAMEWORK" &&
+      item.framework_required &&
+      item.importance === "CRITICAL" &&
+      item.applicability === "ACTIVE" &&
+      item.evidence.length === 0
   );
   if (unsupportedCritical) {
     return {
       title: "Investigate an unsupported critical assertion",
       explanation: unsupportedCritical.statement,
       href: `/decisions/${workspace.decision.id}/assertions`
+    };
+  }
+  const weakestDomain = framework?.progress_by_domain
+    .filter((item) => item.total_active > 0 && (item.percentage ?? 0) < 100)
+    .sort((a, b) => (a.percentage ?? 0) - (b.percentage ?? 0))[0];
+  if (weakestDomain) {
+    return {
+      title: `Advance ${weakestDomain.name} framework research`,
+      explanation: `${weakestDomain.completed} of ${weakestDomain.total_active} active assertions are complete in the weakest framework domain.`,
+      href: `/decisions/${workspace.decision.id}/framework`
     };
   }
   const disputedCritical = assertions.find(

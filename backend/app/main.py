@@ -8,8 +8,12 @@ from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session, selectinload
 
 from .database import Base, SessionLocal, engine, get_db
-from .models import Action, Assertion, Decision, Evidence, MarketAnswer, MarketQuestion, Thesis
+from .models import (
+    Action, Assertion, Decision, DecisionFramework, Evidence, Framework,
+    FrameworkAssertion, FrameworkDomain, MarketAnswer, MarketQuestion, Thesis,
+)
 from .schemas import (
+    ApplicabilityUpdate,
     AssertionCreate,
     AssertionOut,
     AssertionSummary,
@@ -18,12 +22,18 @@ from .schemas import (
     ClaimOut,
     ClaimUpdate,
     DecisionCreate,
+    DecisionFrameworkOut,
     DecisionSummary,
     DecisionWorkspace,
     EvidenceCreate,
     EvidenceOut,
     EvidenceSummary,
     EvidenceUpdate,
+    FrameworkApplyOut,
+    FrameworkApplyRequest,
+    FrameworkDetailOut,
+    FrameworkProgressOut,
+    FrameworkSummaryOut,
     MarketAnswerUpdate,
     MarketIntelligenceOut,
     MarketQuestionOut,
@@ -61,6 +71,9 @@ def migrate_assertion_schema() -> None:
         "burden_of_proof": "VARCHAR(20) NOT NULL DEFAULT 'MEDIUM'",
         "reason": "TEXT",
         "rejected_at": "DATETIME",
+        "framework_assertion_id": "INTEGER REFERENCES framework_assertions(id)",
+        "applicability": "VARCHAR(30) NOT NULL DEFAULT 'ACTIVE'",
+        "applicability_reason": "TEXT",
     }
     with engine.begin() as connection:
         for name, definition in additions.items():
@@ -71,6 +84,10 @@ def migrate_assertion_schema() -> None:
         connection.exec_driver_sql(
             "UPDATE claims SET status = 'RESEARCHING' "
             "WHERE status IN ('OPEN', 'NEEDS_EVIDENCE')"
+        )
+        connection.exec_driver_sql(
+            "UPDATE claims SET applicability = 'ACTIVE' "
+            "WHERE applicability IS NULL"
         )
 
 app = FastAPI(
@@ -174,11 +191,294 @@ def require_decision(decision_id: int, db: Session) -> Decision:
         raise HTTPException(status_code=404, detail="Decision not found.")
     return decision
 
+def get_framework_or_404(framework_id: int, db: Session) -> Framework:
+    framework = db.scalar(
+        select(Framework)
+        .where(Framework.id == framework_id)
+        .options(
+            selectinload(Framework.domains)
+            .selectinload(FrameworkDomain.assertions)
+        )
+    )
+    if not framework:
+        raise HTTPException(status_code=404, detail="Framework not found.")
+    return framework
+
+@app.get("/frameworks", response_model=list[FrameworkSummaryOut])
+def list_frameworks(db: Session = Depends(get_db)):
+    frameworks = db.scalars(
+        select(Framework)
+        .options(
+            selectinload(Framework.domains)
+            .selectinload(FrameworkDomain.assertions)
+        )
+        .order_by(Framework.name)
+    ).all()
+    return [
+        FrameworkSummaryOut(
+            **{
+                key: getattr(item, key)
+                for key in (
+                    "id", "code", "name", "description", "version",
+                    "decision_type", "concept_type", "status",
+                    "thesis_template", "created_at", "updated_at",
+                )
+            },
+            domain_count=len(item.domains),
+            assertion_count=sum(len(domain.assertions) for domain in item.domains),
+        )
+        for item in frameworks
+    ]
+
+@app.get("/frameworks/{framework_id}", response_model=FrameworkDetailOut)
+def get_framework(framework_id: int, db: Session = Depends(get_db)):
+    return get_framework_or_404(framework_id, db)
+
+def get_decision_framework_record(
+    decision_id: int, db: Session
+) -> Optional[DecisionFramework]:
+    return db.scalar(
+        select(DecisionFramework)
+        .where(
+            DecisionFramework.decision_id == decision_id,
+            DecisionFramework.status == "ACTIVE",
+        )
+        .options(
+            selectinload(DecisionFramework.framework)
+            .selectinload(Framework.domains)
+            .selectinload(FrameworkDomain.assertions)
+        )
+    )
+
+@app.get(
+    "/decisions/{decision_id}/framework",
+    response_model=Optional[DecisionFrameworkOut],
+)
+def get_decision_framework(decision_id: int, db: Session = Depends(get_db)):
+    require_decision(decision_id, db)
+    return get_decision_framework_record(decision_id, db)
+
+def resolve_thesis_template(template: str, decision: Decision) -> str:
+    return (
+        template
+        .replace("[Concept]", decision.concept.strip() or "[Concept]")
+        .replace("[Market]", decision.target_market.strip() or "[Market]")
+    )
+
+@app.post(
+    "/decisions/{decision_id}/frameworks/{framework_id}/apply",
+    response_model=FrameworkApplyOut,
+    status_code=201,
+)
+def apply_framework(
+    decision_id: int,
+    framework_id: int,
+    payload: FrameworkApplyRequest,
+    db: Session = Depends(get_db),
+):
+    decision = require_decision(decision_id, db)
+    framework = get_framework_or_404(framework_id, db)
+    if framework.status != "ACTIVE":
+        raise HTTPException(status_code=409, detail="Only an active framework can be applied.")
+    existing = db.scalar(select(DecisionFramework).where(
+        DecisionFramework.decision_id == decision_id,
+        DecisionFramework.framework_id == framework_id,
+    ))
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail="This framework has already been applied to the decision.",
+        )
+
+    thesis_created = False
+    created = 0
+    try:
+        application = DecisionFramework(
+            decision_id=decision_id,
+            framework_id=framework_id,
+            framework_version=framework.version,
+            status="ACTIVE",
+        )
+        db.add(application)
+        db.flush()
+        for domain in framework.domains:
+            for definition in domain.assertions:
+                duplicate = db.scalar(select(Assertion.id).where(
+                    Assertion.decision_id == decision_id,
+                    Assertion.framework_assertion_id == definition.id,
+                ))
+                if duplicate:
+                    continue
+                db.add(Assertion(
+                    decision_id=decision_id,
+                    statement=definition.statement_template,
+                    category=definition.category,
+                    confidence=50,
+                    importance=definition.default_importance,
+                    status="RESEARCHING",
+                    origin="FRAMEWORK",
+                    burden_of_proof=definition.default_burden_of_proof,
+                    reason=definition.rationale,
+                    framework_assertion_id=definition.id,
+                    applicability="ACTIVE",
+                ))
+                created += 1
+        thesis = db.scalar(select(Thesis).where(Thesis.decision_id == decision_id))
+        if payload.create_thesis_if_absent and thesis is None and framework.thesis_template:
+            db.add(Thesis(
+                decision_id=decision_id,
+                statement=resolve_thesis_template(framework.thesis_template, decision),
+                objective="Starting template from the applied framework; edit it to define the decision thesis.",
+            ))
+            thesis_created = True
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    application = get_decision_framework_record(decision_id, db)
+    return FrameworkApplyOut(
+        application=application,
+        assertions_created=created,
+        thesis_created=thesis_created,
+    )
+
+@app.patch("/assertions/{assertion_id}/applicability", response_model=AssertionOut)
+def update_assertion_applicability(
+    assertion_id: int,
+    payload: ApplicabilityUpdate,
+    db: Session = Depends(get_db),
+):
+    assertion = get_assertion_or_404(assertion_id, db)
+    if assertion.origin != "FRAMEWORK" or assertion.framework_assertion_id is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Applicability can only be changed for framework assertions.",
+        )
+    definition = db.get(FrameworkAssertion, assertion.framework_assertion_id)
+    reason = payload.reason.strip() if payload.reason else None
+    if (
+        payload.applicability.value == "NOT_APPLICABLE"
+        and definition
+        and definition.required
+        and not reason
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="A reason is required when a required assertion is marked Not Applicable.",
+        )
+    assertion.applicability = payload.applicability.value
+    assertion.applicability_reason = reason
+    db.commit()
+    return get_assertion_or_404(assertion_id, db)
+
+def build_framework_progress(decision_id: int, db: Session) -> FrameworkProgressOut:
+    require_decision(decision_id, db)
+    application = get_decision_framework_record(decision_id, db)
+    if not application:
+        return FrameworkProgressOut(
+            framework_applied=False,
+            total_framework_assertions=0,
+            active_framework_assertions=0,
+            completed_framework_assertions=0,
+            researching_framework_assertions=0,
+            required_assertions=0,
+            required_assertions_completed=0,
+            not_applicable_assertions=0,
+            archived_assertions=0,
+            assertions_without_evidence=0,
+            framework_progress=None,
+            progress_by_domain=[],
+        )
+    assertions = list(db.scalars(
+        select(Assertion)
+        .where(
+            Assertion.decision_id == decision_id,
+            Assertion.origin == "FRAMEWORK",
+            Assertion.framework_assertion_id.is_not(None),
+        )
+        .options(
+            selectinload(Assertion.evidence),
+            selectinload(Assertion.framework_assertion)
+            .selectinload(FrameworkAssertion.domain),
+        )
+    ).all())
+    complete_statuses = {"SUPPORTED", "DISPUTED", "RESOLVED"}
+    active = [
+        item for item in assertions
+        if item.applicability == "ACTIVE"
+        and item.status not in {"PROPOSED", "REJECTED"}
+    ]
+    completed = [item for item in active if item.status in complete_statuses]
+    required = [
+        item for item in active
+        if item.framework_assertion and item.framework_assertion.required
+    ]
+    domain_rows = []
+    for domain in application.framework.domains:
+        domain_active = [
+            item for item in active
+            if item.framework_assertion
+            and item.framework_assertion.framework_domain_id == domain.id
+        ]
+        domain_complete = [
+            item for item in domain_active if item.status in complete_statuses
+        ]
+        domain_rows.append({
+            "code": domain.code,
+            "name": domain.name,
+            "total_active": len(domain_active),
+            "completed": len(domain_complete),
+            "percentage": (
+                round(len(domain_complete) / len(domain_active) * 100, 1)
+                if domain_active else None
+            ),
+        })
+    return FrameworkProgressOut(
+        framework_applied=True,
+        framework_name=application.framework.name,
+        framework_version=application.framework_version,
+        framework_status=application.status,
+        total_framework_assertions=len(assertions),
+        active_framework_assertions=len(active),
+        completed_framework_assertions=len(completed),
+        researching_framework_assertions=sum(
+            item.status in {"ACCEPTED", "RESEARCHING"} for item in active
+        ),
+        required_assertions=len(required),
+        required_assertions_completed=sum(
+            item.status in complete_statuses for item in required
+        ),
+        not_applicable_assertions=sum(
+            item.applicability == "NOT_APPLICABLE" for item in assertions
+        ),
+        archived_assertions=sum(
+            item.applicability == "ARCHIVED" for item in assertions
+        ),
+        assertions_without_evidence=sum(not item.evidence for item in active),
+        framework_progress=(
+            round(len(completed) / len(active) * 100, 1) if active else None
+        ),
+        progress_by_domain=domain_rows,
+    )
+
+@app.get(
+    "/decisions/{decision_id}/framework-progress",
+    response_model=FrameworkProgressOut,
+)
+def framework_progress(decision_id: int, db: Session = Depends(get_db)):
+    return build_framework_progress(decision_id, db)
+
 def get_assertion_or_404(assertion_id: int, db: Session) -> Assertion:
     assertion = db.scalar(
         select(Assertion)
         .where(Assertion.id == assertion_id)
-        .options(selectinload(Assertion.evidence))
+        .options(
+            selectinload(Assertion.evidence),
+            selectinload(Assertion.framework_assertion)
+            .selectinload(FrameworkAssertion.domain)
+            .selectinload(FrameworkDomain.framework),
+        )
     )
     if not assertion:
         raise HTTPException(status_code=404, detail="Assertion not found.")
@@ -217,7 +517,12 @@ def list_assertions(decision_id: int, db: Session = Depends(get_db)):
             Assertion.decision_id == decision_id,
             Assertion.status.notin_(["PROPOSED", "REJECTED"]),
         )
-        .options(selectinload(Assertion.evidence))
+        .options(
+            selectinload(Assertion.evidence),
+            selectinload(Assertion.framework_assertion)
+            .selectinload(FrameworkAssertion.domain)
+            .selectinload(FrameworkDomain.framework),
+        )
         .order_by(Assertion.updated_at.desc())
     ).all())
 
@@ -254,6 +559,11 @@ def update_assertion(
 @app.delete("/assertions/{assertion_id}", status_code=204)
 def delete_assertion(assertion_id: int, db: Session = Depends(get_db)):
     assertion = get_assertion_or_404(assertion_id, db)
+    if assertion.origin == "FRAMEWORK":
+        raise HTTPException(
+            status_code=409,
+            detail="Framework assertions should be archived rather than deleted.",
+        )
     db.delete(assertion)
     db.commit()
 
@@ -346,6 +656,7 @@ def build_assertion_summary(
     active = [
         assertion for assertion in assertions
         if assertion.status not in {"PROPOSED", "REJECTED"}
+        and assertion.applicability == "ACTIVE"
     ]
     importance_weights = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
     total_weight = sum(
@@ -446,7 +757,9 @@ def add_evidence(claim_id: int, payload: EvidenceCreate, db: Session = Depends(g
 def evidence_summary(decision_id: int, db: Session = Depends(get_db)):
     summary, assertions = build_assertion_summary(decision_id, db)
     active = [
-        item for item in assertions if item.status not in {"PROPOSED", "REJECTED"}
+        item for item in assertions
+        if item.status not in {"PROPOSED", "REJECTED"}
+        and item.applicability == "ACTIVE"
     ]
     return {
         "total_claims": len(active),

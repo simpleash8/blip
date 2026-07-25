@@ -112,6 +112,11 @@ class BurdenOfProof(str, Enum):
     HIGH = "HIGH"
     CRITICAL = "CRITICAL"
 
+class Applicability(str, Enum):
+    ACTIVE = "ACTIVE"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+    ARCHIVED = "ARCHIVED"
+
 class EvidenceType(str, Enum):
     GOVERNMENT = "GOVERNMENT"
     COMPANY = "COMPANY"
@@ -251,6 +256,13 @@ class AssertionOut(BaseModel):
     burden_of_proof: BurdenOfProof
     reason: Optional[str]
     rejected_at: Optional[datetime]
+    framework_assertion_id: Optional[int]
+    framework_name: Optional[str] = None
+    framework_domain: Optional[str] = None
+    framework_required: Optional[bool] = None
+    framework_rationale: Optional[str] = None
+    applicability: Applicability
+    applicability_reason: Optional[str]
     created_at: datetime
     updated_at: datetime
     evidence: list[EvidenceOut] = Field(default_factory=list)
@@ -267,6 +279,114 @@ class AssertionSummary(BaseModel):
     disputed_assertions: int
     weighted_evidence_confidence: Optional[float]
     research_completeness: Optional[float]
+
+class ApplicabilityUpdate(BaseModel):
+    applicability: Applicability
+    reason: Optional[str] = None
+
+class FrameworkAssertionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    framework_domain_id: int
+    code: str
+    statement_template: str
+    rationale: str
+    category: AssertionCategory
+    default_importance: Importance
+    default_burden_of_proof: BurdenOfProof
+    required: bool
+    sort_order: int
+
+class FrameworkDomainOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    framework_id: int
+    code: str
+    name: str
+    description: str
+    sort_order: int
+    assertions: list[FrameworkAssertionOut] = Field(default_factory=list)
+
+class FrameworkSummaryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    code: str
+    name: str
+    description: str
+    version: str
+    decision_type: str
+    concept_type: str
+    status: str
+    thesis_template: Optional[str]
+    created_at: datetime
+    updated_at: datetime
+    domain_count: int = 0
+    assertion_count: int = 0
+
+class FrameworkDetailOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    code: str
+    name: str
+    description: str
+    version: str
+    decision_type: str
+    concept_type: str
+    status: str
+    thesis_template: Optional[str]
+    created_at: datetime
+    updated_at: datetime
+    domains: list[FrameworkDomainOut] = Field(default_factory=list)
+
+class DecisionFrameworkOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    decision_id: int
+    framework_id: int
+    framework_version: str
+    applied_at: datetime
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    framework: FrameworkDetailOut
+
+class DomainProgressOut(BaseModel):
+    code: str
+    name: str
+    total_active: int
+    completed: int
+    percentage: Optional[float]
+
+class FrameworkProgressOut(BaseModel):
+    framework_applied: bool
+    framework_name: Optional[str] = None
+    framework_version: Optional[str] = None
+    framework_status: Optional[str] = None
+    total_framework_assertions: int
+    active_framework_assertions: int
+    completed_framework_assertions: int
+    researching_framework_assertions: int
+    required_assertions: int
+    required_assertions_completed: int
+    not_applicable_assertions: int
+    archived_assertions: int
+    assertions_without_evidence: int
+    framework_progress: Optional[float]
+    progress_by_domain: list[DomainProgressOut]
+
+class FrameworkApplyRequest(BaseModel):
+    create_thesis_if_absent: bool = True
+
+class FrameworkApplyOut(BaseModel):
+    application: DecisionFrameworkOut
+    assertions_created: int
+    thesis_created: bool
+    duplicate: bool = False
 
 # Compatibility schemas for the retained /claims routes.
 class LegacyClaimStatus(str, Enum):

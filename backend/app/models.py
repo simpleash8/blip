@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -36,6 +36,9 @@ class Decision(Base):
     )
     thesis: Mapped[Optional["Thesis"]] = relationship(
         back_populates="decision", cascade="all, delete-orphan", uselist=False
+    )
+    frameworks: Mapped[list["DecisionFramework"]] = relationship(
+        back_populates="decision", cascade="all, delete-orphan"
     )
 
 class Action(Base):
@@ -107,6 +110,102 @@ class Thesis(Base):
 
     decision: Mapped[Decision] = relationship(back_populates="thesis")
 
+class Framework(Base):
+    __tablename__ = "frameworks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text)
+    version: Mapped[str] = mapped_column(String(30))
+    decision_type: Mapped[str] = mapped_column(String(100))
+    concept_type: Mapped[str] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(30), default="DRAFT")
+    thesis_template: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    domains: Mapped[list["FrameworkDomain"]] = relationship(
+        back_populates="framework", cascade="all, delete-orphan",
+        order_by="FrameworkDomain.sort_order"
+    )
+    applications: Mapped[list["DecisionFramework"]] = relationship(
+        back_populates="framework"
+    )
+
+class FrameworkDomain(Base):
+    __tablename__ = "framework_domains"
+    __table_args__ = (
+        UniqueConstraint("framework_id", "code", name="uq_framework_domain_code"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    framework_id: Mapped[int] = mapped_column(ForeignKey("frameworks.id"), index=True)
+    code: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(Text)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    framework: Mapped[Framework] = relationship(back_populates="domains")
+    assertions: Mapped[list["FrameworkAssertion"]] = relationship(
+        back_populates="domain", cascade="all, delete-orphan",
+        order_by="FrameworkAssertion.sort_order"
+    )
+
+class FrameworkAssertion(Base):
+    __tablename__ = "framework_assertions"
+    __table_args__ = (
+        UniqueConstraint("framework_domain_id", "code", name="uq_framework_assertion_code"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    framework_domain_id: Mapped[int] = mapped_column(
+        ForeignKey("framework_domains.id"), index=True
+    )
+    code: Mapped[str] = mapped_column(String(80))
+    statement_template: Mapped[str] = mapped_column(Text)
+    rationale: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(30))
+    default_importance: Mapped[str] = mapped_column(String(20))
+    default_burden_of_proof: Mapped[str] = mapped_column(String(20))
+    required: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    domain: Mapped[FrameworkDomain] = relationship(back_populates="assertions")
+    instances: Mapped[list["Assertion"]] = relationship(
+        back_populates="framework_assertion"
+    )
+
+class DecisionFramework(Base):
+    __tablename__ = "decision_frameworks"
+    __table_args__ = (
+        UniqueConstraint("decision_id", "framework_id", name="uq_decision_framework"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    decision_id: Mapped[int] = mapped_column(ForeignKey("decisions.id"), index=True)
+    framework_id: Mapped[int] = mapped_column(ForeignKey("frameworks.id"), index=True)
+    framework_version: Mapped[str] = mapped_column(String(30))
+    applied_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    status: Mapped[str] = mapped_column(String(30), default="ACTIVE")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    decision: Mapped[Decision] = relationship(back_populates="frameworks")
+    framework: Mapped[Framework] = relationship(back_populates="applications")
+
 class Assertion(Base):
     # Compatibility: the durable table remains "claims" so existing evidence
     # foreign keys and development data are preserved without a risky rename.
@@ -123,6 +222,11 @@ class Assertion(Base):
     burden_of_proof: Mapped[str] = mapped_column(String(20), default="MEDIUM")
     reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     rejected_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    framework_assertion_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("framework_assertions.id"), nullable=True, index=True
+    )
+    applicability: Mapped[str] = mapped_column(String(30), default="ACTIVE")
+    applicability_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
@@ -132,6 +236,35 @@ class Assertion(Base):
     evidence: Mapped[list["Evidence"]] = relationship(
         back_populates="assertion", cascade="all, delete-orphan"
     )
+    framework_assertion: Mapped[Optional[FrameworkAssertion]] = relationship(
+        back_populates="instances"
+    )
+
+    @property
+    def framework_name(self) -> Optional[str]:
+        if not self.framework_assertion:
+            return None
+        return self.framework_assertion.domain.framework.name
+
+    @property
+    def framework_domain(self) -> Optional[str]:
+        if not self.framework_assertion:
+            return None
+        return self.framework_assertion.domain.name
+
+    @property
+    def framework_required(self) -> Optional[bool]:
+        return (
+            self.framework_assertion.required
+            if self.framework_assertion else None
+        )
+
+    @property
+    def framework_rationale(self) -> Optional[str]:
+        return (
+            self.framework_assertion.rationale
+            if self.framework_assertion else None
+        )
 
 class Evidence(Base):
     __tablename__ = "evidence"
